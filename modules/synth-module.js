@@ -2,7 +2,9 @@ const LOW_NOTE = 36;
 const HIGH_NOTE = 84;
 const PPQ_STEPS = 64;
 const BEATS_PER_BAR = 4;
+const SYNTH_OUTPUT_GAIN = 1.85;
 const SYNTH_SNAPSHOT_STORAGE_KEY = "marquis-mpc-synth-snapshots";
+const USER_PCM_PROGRAM = "900";
 const SCALES = {
   minor: [0, 2, 3, 5, 7, 8, 10],
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -12,18 +14,472 @@ const SCALES = {
 };
 
 const GM_PRESETS = {
-  0: { name: "Acoustic Grand Piano", wave: "triangle", attack: 0.006, release: 0.32, brightness: 1800 },
-  4: { name: "Electric Piano", wave: "sine", attack: 0.01, release: 0.42, brightness: 2400 },
-  16: { name: "Drawbar Organ", wave: "square", attack: 0.01, release: 0.18, brightness: 1600 },
-  24: { name: "Nylon Guitar", wave: "triangle", attack: 0.004, release: 0.22, brightness: 2100 },
-  25: { name: "Steel Guitar", wave: "sawtooth", attack: 0.003, release: 0.24, brightness: 2600 },
-  33: { name: "Finger Bass", wave: "triangle", attack: 0.004, release: 0.18, brightness: 900 },
-  38: { name: "Synth Bass 1", wave: "sawtooth", attack: 0.004, release: 0.2, brightness: 1200 },
-  48: { name: "Strings", wave: "sawtooth", attack: 0.22, release: 0.65, brightness: 1400 },
-  52: { name: "Choir Aahs", wave: "sine", attack: 0.18, release: 0.7, brightness: 1200 },
-  80: { name: "Square Lead", wave: "square", attack: 0.006, release: 0.16, brightness: 3200 },
-  81: { name: "Saw Lead", wave: "sawtooth", attack: 0.006, release: 0.18, brightness: 3800 },
-  88: { name: "New Age Pad", wave: "sine", attack: 0.28, release: 0.9, brightness: 1000 },
+  0: {
+    name: "Acoustic Grand Piano",
+    oscillators: [{ wave: "triangle", gain: 0.78 }, { wave: "sine", detune: 7, gain: 0.28 }],
+    attack: 0.004,
+    decay: 0.34,
+    sustain: 0.16,
+    release: 0.42,
+    brightness: 3600,
+    filterType: "lowpass",
+    q: 0.42,
+    env: 0.55,
+    noise: 0.018,
+    gain: 0.26,
+  },
+  4: {
+    name: "Electric Piano",
+    oscillators: [{ wave: "sine", gain: 0.86 }, { wave: "triangle", detune: -5, gain: 0.34 }],
+    attack: 0.008,
+    decay: 0.46,
+    sustain: 0.28,
+    release: 0.56,
+    brightness: 2800,
+    filterType: "lowpass",
+    q: 0.55,
+    env: 0.28,
+    drive: 0.12,
+    gain: 0.24,
+  },
+  7: {
+    name: "Clavinet",
+    oscillators: [{ wave: "sawtooth", gain: 0.58 }, { wave: "square", detune: 2, gain: 0.34 }],
+    attack: 0.002,
+    decay: 0.22,
+    sustain: 0.08,
+    release: 0.16,
+    brightness: 4200,
+    filterType: "bandpass",
+    q: 2.1,
+    env: 0.75,
+    drive: 0.24,
+    noise: 0.01,
+    gain: 0.2,
+  },
+  11: {
+    name: "Vibraphone",
+    oscillators: [{ wave: "sine", gain: 0.8 }, { wave: "triangle", detune: 12, gain: 0.24 }],
+    attack: 0.008,
+    decay: 0.62,
+    sustain: 0.18,
+    release: 0.72,
+    brightness: 2200,
+    filterType: "lowpass",
+    q: 0.75,
+    env: 0.22,
+    tremolo: 5.8,
+    gain: 0.23,
+  },
+  16: {
+    name: "Drawbar Organ",
+    oscillators: [{ wave: "sine", gain: 0.72 }, { wave: "sine", octave: 1, gain: 0.24 }, { wave: "square", octave: -1, gain: 0.16 }],
+    attack: 0.012,
+    decay: 0.08,
+    sustain: 0.92,
+    release: 0.16,
+    brightness: 1900,
+    filterType: "lowpass",
+    q: 0.35,
+    vibrato: 4.9,
+    vibratoDepth: 5,
+    drive: 0.1,
+    gain: 0.2,
+  },
+  24: {
+    name: "Nylon Guitar",
+    oscillators: [{ wave: "triangle", gain: 0.76 }, { wave: "sine", octave: 1, gain: 0.22 }],
+    attack: 0.003,
+    decay: 0.28,
+    sustain: 0.12,
+    release: 0.24,
+    brightness: 2500,
+    filterType: "lowpass",
+    q: 0.7,
+    env: 0.44,
+    noise: 0.026,
+    gain: 0.22,
+  },
+  25: {
+    name: "Steel Guitar",
+    oscillators: [{ wave: "sawtooth", gain: 0.46 }, { wave: "triangle", detune: -8, gain: 0.38 }],
+    attack: 0.002,
+    decay: 0.36,
+    sustain: 0.16,
+    release: 0.3,
+    brightness: 4600,
+    filterType: "lowpass",
+    q: 0.82,
+    env: 0.62,
+    noise: 0.018,
+    gain: 0.18,
+  },
+  33: {
+    name: "Finger Bass",
+    oscillators: [{ wave: "triangle", gain: 0.78 }, { wave: "sine", octave: -1, gain: 0.34 }],
+    attack: 0.004,
+    decay: 0.22,
+    sustain: 0.42,
+    release: 0.16,
+    brightness: 880,
+    filterType: "lowpass",
+    q: 0.75,
+    env: 0.4,
+    drive: 0.18,
+    gain: 0.3,
+  },
+  38: {
+    name: "Synth Bass 1",
+    oscillators: [{ wave: "sawtooth", gain: 0.68 }, { wave: "square", detune: -7, gain: 0.32 }],
+    attack: 0.003,
+    decay: 0.24,
+    sustain: 0.52,
+    release: 0.18,
+    brightness: 1250,
+    filterType: "lowpass",
+    q: 1.15,
+    env: 0.72,
+    drive: 0.28,
+    gain: 0.26,
+  },
+  48: {
+    name: "Strings",
+    oscillators: [{ wave: "sawtooth", detune: -9, gain: 0.42 }, { wave: "sawtooth", detune: 9, gain: 0.42 }, { wave: "triangle", gain: 0.2 }],
+    attack: 0.24,
+    decay: 0.24,
+    sustain: 0.72,
+    release: 0.92,
+    brightness: 1450,
+    filterType: "lowpass",
+    q: 0.45,
+    vibrato: 5.2,
+    vibratoDepth: 4,
+    gain: 0.17,
+  },
+  52: {
+    name: "Choir Aahs",
+    oscillators: [{ wave: "sine", gain: 0.52 }, { wave: "triangle", detune: -11, gain: 0.34 }, { wave: "triangle", detune: 11, gain: 0.34 }],
+    attack: 0.2,
+    decay: 0.28,
+    sustain: 0.68,
+    release: 0.96,
+    brightness: 1150,
+    filterType: "bandpass",
+    q: 0.9,
+    noise: 0.018,
+    vibrato: 4.3,
+    vibratoDepth: 3,
+    gain: 0.18,
+  },
+  62: {
+    name: "Synth Brass",
+    oscillators: [{ wave: "sawtooth", gain: 0.58 }, { wave: "square", detune: 8, gain: 0.28 }],
+    attack: 0.035,
+    decay: 0.22,
+    sustain: 0.62,
+    release: 0.34,
+    brightness: 2100,
+    filterType: "lowpass",
+    q: 1.05,
+    env: 1.0,
+    drive: 0.18,
+    gain: 0.21,
+  },
+  80: {
+    name: "Square Lead",
+    oscillators: [{ wave: "square", gain: 0.7 }, { wave: "square", detune: 6, gain: 0.24 }],
+    attack: 0.004,
+    decay: 0.14,
+    sustain: 0.58,
+    release: 0.16,
+    brightness: 3400,
+    filterType: "lowpass",
+    q: 0.8,
+    vibrato: 5.5,
+    vibratoDepth: 4,
+    drive: 0.2,
+    gain: 0.21,
+  },
+  81: {
+    name: "Saw Lead",
+    oscillators: [{ wave: "sawtooth", detune: -6, gain: 0.46 }, { wave: "sawtooth", detune: 6, gain: 0.46 }],
+    attack: 0.004,
+    decay: 0.16,
+    sustain: 0.62,
+    release: 0.18,
+    brightness: 4400,
+    filterType: "lowpass",
+    q: 0.72,
+    vibrato: 5.1,
+    vibratoDepth: 3,
+    drive: 0.18,
+    gain: 0.2,
+  },
+  88: {
+    name: "New Age Pad",
+    oscillators: [{ wave: "sine", detune: -13, gain: 0.5 }, { wave: "triangle", detune: 13, gain: 0.46 }, { wave: "sawtooth", octave: 1, gain: 0.12 }],
+    attack: 0.38,
+    decay: 0.52,
+    sustain: 0.74,
+    release: 1.35,
+    brightness: 1050,
+    filterType: "lowpass",
+    q: 0.5,
+    vibrato: 3.7,
+    vibratoDepth: 5,
+    gain: 0.17,
+  },
+  90: {
+    name: "PCM Piano Stack",
+    pcmAttack: "piano",
+    oscillators: [{ wave: "triangle", gain: 0.54 }, { wave: "sine", octave: 1, gain: 0.18 }, { wave: "sawtooth", detune: 9, gain: 0.16 }],
+    attack: 0.003,
+    decay: 0.42,
+    sustain: 0.2,
+    release: 0.58,
+    brightness: 3900,
+    filterType: "lowpass",
+    q: 0.52,
+    env: 0.65,
+    drive: 0.08,
+    gain: 0.24,
+  },
+  91: {
+    name: "PCM Bell",
+    pcmAttack: "bell",
+    oscillators: [{ wave: "sine", gain: 0.62 }, { wave: "triangle", detune: 19, gain: 0.26 }, { wave: "sine", octave: 2, gain: 0.16 }],
+    attack: 0.004,
+    decay: 0.82,
+    sustain: 0.14,
+    release: 1.25,
+    brightness: 5200,
+    filterType: "lowpass",
+    q: 0.72,
+    tremolo: 4.8,
+    gain: 0.2,
+  },
+  92: {
+    name: "PCM Choir Pad",
+    pcmAttack: "choir",
+    oscillators: [{ wave: "sine", detune: -10, gain: 0.38 }, { wave: "triangle", detune: 10, gain: 0.42 }, { wave: "sawtooth", octave: 1, gain: 0.1 }],
+    attack: 0.32,
+    decay: 0.5,
+    sustain: 0.78,
+    release: 1.5,
+    brightness: 1320,
+    filterType: "bandpass",
+    q: 0.78,
+    vibrato: 4.1,
+    vibratoDepth: 4,
+    noise: 0.012,
+    gain: 0.17,
+  },
+  93: {
+    name: "PCM Pick Bass",
+    pcmAttack: "pick",
+    oscillators: [{ wave: "triangle", gain: 0.7 }, { wave: "square", octave: -1, gain: 0.28 }],
+    attack: 0.002,
+    decay: 0.26,
+    sustain: 0.38,
+    release: 0.18,
+    brightness: 1200,
+    filterType: "lowpass",
+    q: 0.9,
+    env: 0.62,
+    drive: 0.22,
+    gain: 0.3,
+  },
+  94: {
+    name: "PCM Orch Hit",
+    pcmAttack: "hit",
+    oscillators: [{ wave: "sawtooth", gain: 0.48 }, { wave: "square", octave: 1, gain: 0.2 }, { wave: "triangle", octave: -1, gain: 0.18 }],
+    attack: 0.003,
+    decay: 0.34,
+    sustain: 0.05,
+    release: 0.28,
+    brightness: 4800,
+    filterType: "lowpass",
+    q: 0.95,
+    env: 1.2,
+    drive: 0.18,
+    noise: 0.02,
+    gain: 0.24,
+  },
+  95: {
+    name: "VSCO Cello Ens",
+    samples: [
+      { path: "assets/pcm/vsco-test/cello-c1.wav", root: 24 },
+      { path: "assets/pcm/vsco-test/cello-c3.wav", root: 48 },
+    ],
+    attack: 0.035,
+    decay: 0.18,
+    sustain: 0.86,
+    release: 0.72,
+    brightness: 1800,
+    filterType: "lowpass",
+    q: 0.45,
+    vibratoDepth: 2,
+    gain: 0.42,
+  },
+  96: {
+    name: "VSCO Violin",
+    samples: [
+      { path: "assets/pcm/vsco-test/violin-a3.wav", root: 57 },
+      { path: "assets/pcm/vsco-test/violin-a4.wav", root: 69 },
+      { path: "assets/pcm/vsco-test/violin-a5.wav", root: 81 },
+    ],
+    attack: 0.025,
+    decay: 0.16,
+    sustain: 0.78,
+    release: 0.82,
+    brightness: 2600,
+    filterType: "lowpass",
+    q: 0.42,
+    vibratoDepth: 3,
+    gain: 0.34,
+  },
+  97: {
+    name: "VSCO Flute",
+    samples: [
+      { path: "assets/pcm/vsco-test/flute-a3.wav", root: 57 },
+      { path: "assets/pcm/vsco-test/flute-a4.wav", root: 69 },
+    ],
+    attack: 0.018,
+    decay: 0.2,
+    sustain: 0.82,
+    release: 0.58,
+    brightness: 4200,
+    filterType: "lowpass",
+    q: 0.38,
+    vibratoDepth: 4,
+    gain: 0.32,
+  },
+  98: {
+    name: "VSCO Mallets",
+    samples: [
+      { path: "assets/pcm/vsco-test/marimba-g2.wav", root: 43 },
+      { path: "assets/pcm/vsco-test/marimba-c4.wav", root: 60 },
+      { path: "assets/pcm/vsco-test/glock-c6.wav", root: 84 },
+    ],
+    attack: 0.002,
+    decay: 0.7,
+    sustain: 0.08,
+    release: 0.84,
+    brightness: 5800,
+    filterType: "lowpass",
+    q: 0.55,
+    gain: 0.36,
+  },
+  99: {
+    name: "VSCO Low Brass",
+    samples: [
+      { path: "assets/pcm/vsco-test/tuba-as0.wav", root: 22 },
+      { path: "assets/pcm/vsco-test/tuba-as1.wav", root: 34 },
+    ],
+    attack: 0.022,
+    decay: 0.18,
+    sustain: 0.82,
+    release: 0.5,
+    brightness: 1350,
+    filterType: "lowpass",
+    q: 0.6,
+    drive: 0.06,
+    gain: 0.46,
+  },
+  100: {
+    name: "VSCO Timpani",
+    samples: [
+      { path: "assets/pcm/vsco-test/timpani-hit.wav", root: 41 },
+    ],
+    attack: 0.001,
+    decay: 1.0,
+    sustain: 0.04,
+    release: 1.15,
+    brightness: 2100,
+    filterType: "lowpass",
+    q: 0.6,
+    drive: 0.08,
+    gain: 0.5,
+  },
+  101: {
+    name: "Iowa Piano MF",
+    samples: [
+      { path: "assets/pcm/iowa-piano/piano-mf-c2.wav", root: 36 },
+      { path: "assets/pcm/iowa-piano/piano-mf-c3.wav", root: 48 },
+      { path: "assets/pcm/iowa-piano/piano-mf-c4.wav", root: 60 },
+      { path: "assets/pcm/iowa-piano/piano-mf-c5.wav", root: 72 },
+      { path: "assets/pcm/iowa-piano/piano-mf-c6.wav", root: 84 },
+    ],
+    attack: 0.004,
+    decay: 0.42,
+    sustain: 0.2,
+    release: 0.62,
+    brightness: 3800,
+    filterType: "lowpass",
+    q: 0.42,
+    env: 0.18,
+    gain: 0.38,
+  },
+  102: {
+    name: "AKWF Analog",
+    samples: [{ path: "assets/pcm/akwf/akwf-0001.wav", root: 38 }],
+    loopSamples: true,
+    attack: 0.002,
+    decay: 0.18,
+    sustain: 0.72,
+    release: 0.18,
+    brightness: 3200,
+    filterType: "lowpass",
+    q: 0.85,
+    env: 0.4,
+    drive: 0.15,
+    gain: 0.18,
+  },
+  103: {
+    name: "AKWF Bright",
+    samples: [{ path: "assets/pcm/akwf/akwf-0013.wav", root: 38 }],
+    loopSamples: true,
+    attack: 0.002,
+    decay: 0.16,
+    sustain: 0.66,
+    release: 0.16,
+    brightness: 5200,
+    filterType: "lowpass",
+    q: 0.7,
+    env: 0.32,
+    drive: 0.12,
+    gain: 0.16,
+  },
+  104: {
+    name: "AKWF Hollow",
+    samples: [{ path: "assets/pcm/akwf/akwf-0108.wav", root: 38 }],
+    loopSamples: true,
+    attack: 0.004,
+    decay: 0.22,
+    sustain: 0.62,
+    release: 0.28,
+    brightness: 2600,
+    filterType: "bandpass",
+    q: 1.05,
+    env: 0.24,
+    drive: 0.1,
+    gain: 0.17,
+  },
+  105: {
+    name: "AKWF Digital",
+    samples: [{ path: "assets/pcm/akwf/akwf-0120.wav", root: 38 }],
+    loopSamples: true,
+    attack: 0.001,
+    decay: 0.12,
+    sustain: 0.58,
+    release: 0.14,
+    brightness: 6200,
+    filterType: "lowpass",
+    q: 0.95,
+    env: 0.28,
+    drive: 0.18,
+    gain: 0.15,
+  },
 };
 
 function midiToFrequency(note) {
@@ -120,28 +576,301 @@ function writeStoredSynthSnapshots(slots) {
   }
 }
 
-function createVoice(context, destination, note, velocity, preset) {
+function makeSaturationCurve(amount = 0) {
+  const driveAmount = clamp(amount, 0, 1);
+  const samples = 256;
+  const curve = new Float32Array(samples);
+  for (let index = 0; index < samples; index += 1) {
+    const x = (index / (samples - 1)) * 2 - 1;
+    if (driveAmount <= 0.001) {
+      curve[index] = x;
+    } else {
+      const drive = 1 + driveAmount * 18;
+      curve[index] = Math.tanh(x * drive) / Math.tanh(drive);
+    }
+  }
+  return curve;
+}
+
+function makeNoiseBuffer(context) {
+  const frameCount = Math.max(1, Math.floor(context.sampleRate * 0.8));
+  const buffer = context.createBuffer(1, frameCount, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let index = 0; index < frameCount; index += 1) {
+    const white = Math.random() * 2 - 1;
+    last = last * 0.78 + white * 0.22;
+    data[index] = last;
+  }
+  return buffer;
+}
+
+function makePcmAttackBuffer(context, type, frequency, velocityGain) {
+  const duration = type === "choir" ? 0.42 : type === "bell" ? 0.56 : type === "hit" ? 0.34 : 0.18;
+  const frameCount = Math.max(64, Math.floor(context.sampleRate * duration));
+  const buffer = context.createBuffer(1, frameCount, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  const sampleRate = context.sampleRate;
+  const partialSets = {
+    piano: [
+      [1, 0.92, 0],
+      [2.01, 0.32, 0.21],
+      [3.02, 0.18, 0.33],
+      [5.03, 0.08, 0.47],
+    ],
+    bell: [
+      [1, 0.58, 0],
+      [2.71, 0.46, 0.18],
+      [4.18, 0.24, 0.39],
+      [5.43, 0.16, 0.57],
+    ],
+    choir: [
+      [1, 0.48, 0],
+      [1.49, 0.22, 0.12],
+      [2.02, 0.18, 0.24],
+      [2.97, 0.12, 0.35],
+    ],
+    pick: [
+      [1, 0.76, 0],
+      [2, 0.42, 0.1],
+      [4.02, 0.22, 0.32],
+      [7.01, 0.1, 0.51],
+    ],
+    hit: [
+      [0.5, 0.42, 0],
+      [1, 0.58, 0.13],
+      [1.5, 0.38, 0.25],
+      [2, 0.26, 0.37],
+      [3, 0.18, 0.49],
+    ],
+  };
+  const partials = partialSets[type] || partialSets.piano;
+
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    const time = frame / sampleRate;
+    const position = frame / frameCount;
+    const attack = Math.min(1, time / 0.006);
+    const decay = Math.exp(-position * (type === "bell" ? 3.4 : type === "choir" ? 1.5 : type === "hit" ? 4.2 : 5.2));
+    const bite = Math.exp(-position * 28) * (Math.random() * 2 - 1) * (type === "choir" ? 0.02 : 0.12);
+    let sample = 0;
+    partials.forEach(([ratio, level, phase]) => {
+      const flutter = 1 + Math.sin(time * 19 + ratio) * 0.0009;
+      sample += Math.sin(2 * Math.PI * frequency * ratio * flutter * time + phase * Math.PI * 2) * level;
+    });
+    if (type === "hit") {
+      sample += Math.sin(2 * Math.PI * frequency * 0.25 * time) * 0.38;
+    }
+    data[frame] = Math.tanh((sample + bite) * 1.3) * attack * decay * velocityGain * 0.55;
+  }
+
+  return buffer;
+}
+
+function nearestSample(note, sampleBuffers = []) {
+  return sampleBuffers
+    .filter((sample) => sample.buffer)
+    .sort((a, b) => Math.abs(note - a.root) - Math.abs(note - b.root))[0] || null;
+}
+
+function createSampleVoice(context, destination, note, velocity, preset, sampleBuffers, outputLevel = 1) {
+  const sample = nearestSample(note, sampleBuffers);
+  if (!sample) return null;
+
   const now = context.currentTime;
-  const oscillator = context.createOscillator();
+  const source = context.createBufferSource();
   const filter = context.createBiquadFilter();
+  const shaper = context.createWaveShaper();
   const gain = context.createGain();
   const velocityGain = clamp(velocity / 127, 0.08, 1);
+  const attack = Math.max(0.001, preset.attack ?? 0.006);
+  const decay = Math.max(0.01, preset.decay ?? 0.2);
+  const sustain = clamp(preset.sustain ?? 0.3, 0.02, 1);
+  const release = Math.max(0.025, preset.release ?? 0.32);
+  const peak = (preset.gain ?? 0.26) * velocityGain * SYNTH_OUTPUT_GAIN * outputLevel;
+  const sustainLevel = Math.max(0.0001, peak * sustain);
+  const filterBase = clamp(preset.brightness ?? 2400, 80, 12000);
+  const filterPeak = clamp(filterBase * (1 + (preset.env ?? 0.22) * 1.8), 90, 16000);
+  const baseRate = 2 ** ((note - sample.root) / 12);
 
-  oscillator.type = preset.wave;
-  oscillator.frequency.value = midiToFrequency(note);
-  filter.type = "lowpass";
-  filter.frequency.value = preset.brightness;
-  filter.Q.value = 0.6;
+  source.buffer = sample.buffer;
+  source.playbackRate.setValueAtTime(baseRate, now);
+  source.loop = Boolean(preset.loopSamples || (preset.sustain > 0.3 && sample.buffer.duration > 0.7));
+  if (source.loop && preset.loopSamples) {
+    source.loopStart = 0;
+    source.loopEnd = sample.buffer.duration;
+  } else if (source.loop) {
+    source.loopStart = Math.min(sample.buffer.duration * 0.26, 0.35);
+    source.loopEnd = Math.max(source.loopStart + 0.08, sample.buffer.duration * 0.86);
+  }
+
+  filter.type = preset.filterType || "lowpass";
+  filter.frequency.setValueAtTime(filterPeak, now);
+  filter.frequency.exponentialRampToValueAtTime(filterBase, now + Math.max(0.012, decay));
+  filter.Q.setValueAtTime(clamp(preset.q ?? 0.6, 0.05, 8), now);
+  shaper.curve = makeSaturationCurve(preset.drive || 0);
+  shaper.oversample = "2x";
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.22 * velocityGain, now + preset.attack + 0.004);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + attack);
+  gain.gain.exponentialRampToValueAtTime(sustainLevel, now + attack + decay);
 
-  oscillator.connect(filter);
-  filter.connect(gain);
+  source.connect(filter);
+  filter.connect(shaper);
+  shaper.connect(gain);
   gain.connect(destination);
-  oscillator.start(now);
+  source.start(now);
   let stopped = false;
 
   return {
+    setPitchBend(semitones = 0, time = context.currentTime) {
+      source.playbackRate.cancelScheduledValues(time);
+      source.playbackRate.setTargetAtTime(baseRate * 2 ** (semitones / 12), time, 0.008);
+    },
+    setModWheel(amount = 0, time = context.currentTime) {
+      const normalized = clamp(amount, 0, 1);
+      filter.frequency.cancelScheduledValues(time);
+      filter.frequency.setTargetAtTime(filterBase * (1 + normalized * 1.4), time, 0.025);
+      filter.Q.setTargetAtTime(clamp((preset.q ?? 0.6) + normalized * 1.1, 0.05, 8), time, 0.025);
+    },
+    stop(time = context.currentTime, hard = false) {
+      if (stopped) return;
+      stopped = true;
+      gain.gain.cancelScheduledValues(time);
+      gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value || 0.0001), time);
+      const fade = hard ? 0.012 : release;
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + fade);
+      source.stop(time + fade + 0.03);
+    },
+  };
+}
+
+function createVoice(context, destination, note, velocity, preset, sampleBuffers = [], outputLevel = 1) {
+  if (preset.samples) {
+    const sampleVoice = createSampleVoice(context, destination, note, velocity, preset, sampleBuffers, outputLevel);
+    if (sampleVoice) return sampleVoice;
+  }
+
+  const now = context.currentTime;
+  const oscillators = [];
+  const oscillatorDetunes = [];
+  const modulationGains = [];
+  const sources = [];
+  const filter = context.createBiquadFilter();
+  const attackFilter = context.createBiquadFilter();
+  const shaper = context.createWaveShaper();
+  const gain = context.createGain();
+  const velocityGain = clamp(velocity / 127, 0.08, 1);
+  const baseFrequency = midiToFrequency(note);
+  const attack = Math.max(0.001, preset.attack ?? 0.006);
+  const decay = Math.max(0.01, preset.decay ?? 0.2);
+  const sustain = clamp(preset.sustain ?? 0.3, 0.02, 1);
+  const release = Math.max(0.025, preset.release ?? 0.32);
+  const peak = (preset.gain ?? 0.22) * velocityGain * SYNTH_OUTPUT_GAIN * outputLevel;
+  const sustainLevel = Math.max(0.0001, peak * sustain);
+  const filterBase = clamp(preset.brightness ?? 2200, 80, 12000);
+  const filterPeak = clamp(filterBase * (1 + (preset.env ?? 0.35) * 2.6), 90, 16000);
+
+  (preset.oscillators || [{ wave: preset.wave || "sine", gain: 1 }]).forEach((definition) => {
+    const oscillator = context.createOscillator();
+    const oscillatorGain = context.createGain();
+    const octave = Number(definition.octave || 0);
+    const baseDetune = Number(definition.detune || 0);
+    oscillator.type = definition.wave || "sine";
+    oscillator.frequency.setValueAtTime(baseFrequency * 2 ** octave, now);
+    oscillator.detune.setValueAtTime(baseDetune, now);
+    const lfo = context.createOscillator();
+    const lfoGain = context.createGain();
+    lfo.type = "sine";
+    lfo.frequency.setValueAtTime(preset.vibrato || 5.1, now);
+    lfoGain.gain.setValueAtTime(preset.vibratoDepth || 0, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(oscillator.detune);
+    lfo.start(now);
+    sources.push(lfo);
+    modulationGains.push(lfoGain);
+    oscillatorGain.gain.setValueAtTime(Number(definition.gain || 1), now);
+    oscillator.connect(oscillatorGain);
+    oscillatorGain.connect(filter);
+    oscillator.start(now);
+    oscillators.push(oscillator);
+    oscillatorDetunes.push({ oscillator, baseDetune });
+  });
+
+  if (preset.pcmAttack) {
+    const attackSource = context.createBufferSource();
+    const attackGain = context.createGain();
+    attackSource.buffer = makePcmAttackBuffer(context, preset.pcmAttack, baseFrequency, velocityGain);
+    attackFilter.type = "lowpass";
+    attackFilter.frequency.setValueAtTime(clamp(filterPeak * 1.25, 140, 18000), now);
+    attackFilter.Q.setValueAtTime(clamp((preset.q ?? 0.6) * 0.8, 0.05, 6), now);
+    attackGain.gain.setValueAtTime(0.88, now);
+    attackGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.1, preset.pcmAttack === "bell" ? 0.7 : 0.26));
+    attackSource.connect(attackFilter);
+    attackFilter.connect(attackGain);
+    attackGain.connect(shaper);
+    attackSource.start(now);
+    sources.push(attackSource);
+  }
+
+  if (preset.noise) {
+    const noise = context.createBufferSource();
+    const noiseGain = context.createGain();
+    noise.buffer = makeNoiseBuffer(context);
+    noise.loop = true;
+    noiseGain.gain.setValueAtTime(Math.max(0, preset.noise) * velocityGain, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.035, decay * 0.55));
+    noise.connect(noiseGain);
+    noiseGain.connect(filter);
+    noise.start(now);
+    sources.push(noise);
+  }
+
+  filter.type = preset.filterType || "lowpass";
+  filter.frequency.setValueAtTime(filterPeak, now);
+  filter.frequency.exponentialRampToValueAtTime(filterBase, now + Math.max(0.012, decay));
+  filter.Q.setValueAtTime(clamp(preset.q ?? 0.6, 0.05, 8), now);
+  shaper.curve = makeSaturationCurve(preset.drive || 0);
+  shaper.oversample = "2x";
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), now + attack);
+  gain.gain.exponentialRampToValueAtTime(sustainLevel, now + attack + decay);
+
+  filter.connect(shaper);
+  shaper.connect(gain);
+  gain.connect(destination);
+
+  let tremolo = null;
+  if (preset.tremolo) {
+    const tremoloLfo = context.createOscillator();
+    const tremoloGain = context.createGain();
+    tremoloLfo.type = "sine";
+    tremoloLfo.frequency.setValueAtTime(preset.tremolo, now);
+    tremoloGain.gain.setValueAtTime(peak * 0.12, now);
+    tremoloLfo.connect(tremoloGain);
+    tremoloGain.connect(gain.gain);
+    tremoloLfo.start(now);
+    tremolo = tremoloLfo;
+  }
+
+  let stopped = false;
+
+  return {
+    setPitchBend(semitones = 0, time = context.currentTime) {
+      oscillatorDetunes.forEach(({ oscillator, baseDetune }) => {
+        oscillator.detune.cancelScheduledValues(time);
+        oscillator.detune.setTargetAtTime(baseDetune + semitones * 100, time, 0.008);
+      });
+    },
+    setModWheel(amount = 0, time = context.currentTime) {
+      const normalized = clamp(amount, 0, 1);
+      const presetDepth = preset.vibratoDepth || 0;
+      modulationGains.forEach((lfoGain) => {
+        lfoGain.gain.cancelScheduledValues(time);
+        lfoGain.gain.setTargetAtTime(presetDepth + normalized * 42, time, 0.018);
+      });
+      filter.frequency.cancelScheduledValues(time);
+      filter.frequency.setTargetAtTime(filterBase * (1 + normalized * 1.45), time, 0.025);
+      filter.Q.setTargetAtTime(clamp((preset.q ?? 0.6) + normalized * 1.2, 0.05, 8), time, 0.025);
+    },
     stop(time = context.currentTime, hard = false) {
       if (stopped) return;
       stopped = true;
@@ -149,11 +878,11 @@ function createVoice(context, destination, note, velocity, preset) {
       gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value || 0.0001), time);
       if (hard) {
         gain.gain.linearRampToValueAtTime(0.0001, time + 0.012);
-        oscillator.stop(time + 0.018);
+        [...oscillators, ...sources, tremolo].filter(Boolean).forEach((source) => source.stop(time + 0.018));
         return;
       }
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + preset.release);
-      oscillator.stop(time + preset.release + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + release);
+      [...oscillators, ...sources, tremolo].filter(Boolean).forEach((source) => source.stop(time + release + 0.03));
     },
   };
 }
@@ -191,6 +920,11 @@ export function createSynthModule({
     clockLoopPosition: 0,
     clockUpdatedAt: 0,
     clockStepSeconds: 0,
+    pitchBendSemitones: 0,
+    modWheel: 0,
+    userPcmPreset: null,
+    pcmBuffers: new Map(),
+    pcmLoading: new Map(),
     snapshots: readStoredSynthSnapshots(),
   };
 
@@ -206,6 +940,16 @@ export function createSynthModule({
   const soloButton = root.querySelector(".synth-solo");
   const inputSelect = root.querySelector(".midi-input-select");
   const programSelect = root.querySelector(".gm-program");
+  const generateOctaveSelect = root.querySelector(".midi-generate-octave");
+  const synthLevelInput = root.querySelector(".synth-level");
+  const synthCutoffInput = root.querySelector(".synth-cutoff");
+  const synthResonanceInput = root.querySelector(".synth-resonance");
+  const synthDriveInput = root.querySelector(".synth-drive");
+  const synthAttackInput = root.querySelector(".synth-attack");
+  const synthReleaseInput = root.querySelector(".synth-release");
+  const userPcmInput = root.querySelector(".user-pcm-input");
+  const userPcmDropZone = root.querySelector(".pcm-drop-zone");
+  const userPcmName = root.querySelector(".user-pcm-name");
   const status = root.querySelector(".midi-status");
   const pianoRoll = root.querySelector(".piano-roll");
   const ruler = root.querySelector(".midi-ruler");
@@ -236,7 +980,131 @@ export function createSynthModule({
   }
 
   function preset() {
+    if (programSelect?.value === USER_PCM_PROGRAM && state.userPcmPreset) return state.userPcmPreset;
     return GM_PRESETS[programSelect?.value] || GM_PRESETS[0];
+  }
+
+  function activePreset() {
+    const base = preset();
+    const cutoff = clamp(Number(synthCutoffInput?.value || 100) / 100, 0.2, 1.6);
+    const resonance = clamp(Number(synthResonanceInput?.value || 100) / 100, 0, 2);
+    const drive = clamp(Number(synthDriveInput?.value || 100) / 100, 0, 2);
+    const attack = clamp(Number(synthAttackInput?.value || 100) / 100, 0, 2);
+    const release = clamp(Number(synthReleaseInput?.value || 100) / 100, 0.2, 2.4);
+    return {
+      ...base,
+      brightness: clamp((base.brightness ?? 2200) * cutoff, 80, 14000),
+      q: clamp((base.q ?? 0.6) * resonance, 0.05, 10),
+      drive: clamp((base.drive ?? 0.08) * drive, 0, 1),
+      attack: Math.max(0.001, (base.attack ?? 0.006) * attack),
+      release: Math.max(0.012, (base.release ?? 0.32) * release),
+    };
+  }
+
+  function synthLevel() {
+    return clamp(Number(synthLevelInput?.value || 100) / 100, 0, 1.5);
+  }
+
+  function generateOctaveOffset() {
+    return Math.max(-2, Math.min(2, Number(generateOctaveSelect?.value || 0)));
+  }
+
+  function generateDensityAmount() {
+    const densityInput = document.querySelector("#densityInput");
+    return clamp(Number(densityInput?.value || 60) / 100, 0, 1);
+  }
+
+  function sampleBuffersForPreset(targetPreset = preset()) {
+    if (!targetPreset.samples) return [];
+    return targetPreset.samples.map((sample) => ({
+      ...sample,
+      buffer: state.pcmBuffers.get(sample.path),
+    }));
+  }
+
+  async function loadPcmSample(sample) {
+    if (state.pcmBuffers.has(sample.path)) return state.pcmBuffers.get(sample.path);
+    if (state.pcmLoading.has(sample.path)) return state.pcmLoading.get(sample.path);
+    ensureAudio();
+    const loading = fetch(sample.path)
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then((arrayBuffer) => state.context.decodeAudioData(arrayBuffer))
+      .then((buffer) => {
+        state.pcmBuffers.set(sample.path, buffer);
+        state.pcmLoading.delete(sample.path);
+        return buffer;
+      })
+      .catch((error) => {
+        state.pcmLoading.delete(sample.path);
+        throw error;
+      });
+    state.pcmLoading.set(sample.path, loading);
+    return loading;
+  }
+
+  async function loadPcmPreset(targetPreset = preset()) {
+    if (!targetPreset.samples) return;
+    const unloaded = targetPreset.samples.filter((sample) => !state.pcmBuffers.has(sample.path));
+    if (!unloaded.length) return;
+    setStatus(`Loading ${targetPreset.name} samples...`);
+    try {
+      await Promise.all(unloaded.map(loadPcmSample));
+      setStatus(`${targetPreset.name} samples ready.`);
+    } catch (error) {
+      console.warn("Could not load PCM samples.", error);
+      setStatus(`PCM load failed: ${error?.message || "unknown error"}`);
+    }
+  }
+
+  function ensureUserPcmOption(name = "User PCM") {
+    if (!programSelect) return;
+    let option = [...programSelect.options].find((item) => item.value === USER_PCM_PROGRAM);
+    if (!option) {
+      option = document.createElement("option");
+      option.value = USER_PCM_PROGRAM;
+      programSelect.appendChild(option);
+    }
+    option.textContent = name;
+  }
+
+  async function loadUserPcmFile(file) {
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !/\.(wav|aif|aiff|mp3|ogg|flac)$/i.test(file.name)) {
+      setStatus("User PCM rejected: audio file required.");
+      return;
+    }
+    ensureAudio();
+    setStatus(`Loading user PCM: ${file.name}...`);
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const buffer = await state.context.decodeAudioData(arrayBuffer.slice(0));
+      const samplePath = `user-pcm:${Date.now()}:${file.name}`;
+      state.pcmBuffers.set(samplePath, buffer);
+      state.userPcmPreset = {
+        name: `User PCM: ${file.name}`,
+        samples: [{ path: samplePath, root: 60 }],
+        loopSamples: buffer.duration < 0.25,
+        attack: 0.003,
+        decay: buffer.duration < 0.25 ? 0.12 : 0.42,
+        sustain: buffer.duration < 0.25 ? 0.72 : 0.28,
+        release: buffer.duration < 0.25 ? 0.18 : 0.54,
+        brightness: 5200,
+        filterType: "lowpass",
+        q: 0.55,
+        env: 0.18,
+        gain: buffer.duration < 0.25 ? 0.17 : 0.32,
+      };
+      ensureUserPcmOption(`User PCM: ${file.name.replace(/\.[^.]+$/, "")}`);
+      if (programSelect) programSelect.value = USER_PCM_PROGRAM;
+      if (userPcmName) userPcmName.textContent = file.name;
+      setStatus(`${file.name} loaded as User PCM. Root note: C4.`);
+    } catch (error) {
+      console.warn("Could not load user PCM.", error);
+      setStatus(`User PCM load failed: ${error?.message || "unknown error"}`);
+    }
   }
 
   function harmonicContext() {
@@ -274,6 +1142,7 @@ export function createSynthModule({
         zoom: zoomSelect?.value || "1.5",
         vzoom: vzoomSelect?.value || "1",
         program: programSelect?.value || "0",
+        level: synthLevelInput?.value || "100",
       },
       notes: state.notes.map((event) => ({
         note: clamp(Number(event.note), LOW_NOTE, HIGH_NOTE),
@@ -294,6 +1163,7 @@ export function createSynthModule({
     if (zoomSelect) zoomSelect.value = controls.zoom || "1.5";
     if (vzoomSelect) vzoomSelect.value = controls.vzoom || "1";
     if (programSelect) programSelect.value = controls.program || "0";
+    if (synthLevelInput) synthLevelInput.value = controls.level || "100";
     clampLoopControls();
     updateZoom();
     state.notes = (snapshot.notes || []).map((event) => clampNoteToTimeline({
@@ -755,7 +1625,11 @@ export function createSynthModule({
   function playSingleNote(event, delay = 0) {
     ensureAudio();
     window.setTimeout(() => {
-      const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, preset());
+      const currentPreset = activePreset();
+      if (currentPreset.samples) loadPcmPreset(currentPreset);
+      const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+      voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
+      if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
       window.setTimeout(() => voice.stop(), Math.max(1, event.duration * 1000));
     }, Math.max(0, delay * 1000));
   }
@@ -819,7 +1693,11 @@ export function createSynthModule({
   function noteOn(note, velocity) {
     ensureAudio();
     if (shouldPlay()) {
-      const voice = createVoice(state.context, state.context.destination, note, velocity, preset());
+      const currentPreset = activePreset();
+      if (currentPreset.samples) loadPcmPreset(currentPreset);
+      const voice = createVoice(state.context, state.context.destination, note, velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+      voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
+      if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
       const voices = state.activeVoices.get(note) || [];
       voices.push(voice);
       state.activeVoices.set(note, voices);
@@ -866,11 +1744,35 @@ export function createSynthModule({
     renderNotes();
   }
 
+  function applyToActiveVoices(callback) {
+    state.activeVoices.forEach((voices) => {
+      voices.forEach((voice) => callback(voice));
+    });
+    state.playbackVoices.forEach((voice) => callback(voice));
+  }
+
+  function setPitchBendFromMidi(lsb, msb) {
+    const value = ((Number(msb || 0) << 7) | Number(lsb || 0)) - 8192;
+    state.pitchBendSemitones = (value / 8192) * 2;
+    const now = state.context?.currentTime || 0;
+    applyToActiveVoices((voice) => voice.setPitchBend?.(state.pitchBendSemitones, now));
+    setStatus(`Pitchbend ${state.pitchBendSemitones >= 0 ? "+" : ""}${state.pitchBendSemitones.toFixed(2)} st`);
+  }
+
+  function setModWheelFromMidi(value) {
+    state.modWheel = clamp(Number(value || 0) / 127, 0, 1);
+    const now = state.context?.currentTime || 0;
+    applyToActiveVoices((voice) => voice.setModWheel?.(state.modWheel, now));
+    setStatus(`Modwheel ${Math.round(state.modWheel * 100)}%`);
+  }
+
   function handleMidiMessage(message) {
-    const [statusByte, note, velocity] = message.data;
+    const [statusByte, data1, data2] = message.data;
     const command = statusByte & 0xf0;
-    if (command === 0x90 && velocity > 0) noteOn(note, velocity);
-    if (command === 0x80 || (command === 0x90 && velocity === 0)) noteOff(note);
+    if (command === 0x90 && data2 > 0) noteOn(data1, data2);
+    if (command === 0x80 || (command === 0x90 && data2 === 0)) noteOff(data1);
+    if (command === 0xb0 && data1 === 1) setModWheelFromMidi(data2);
+    if (command === 0xe0) setPitchBendFromMidi(data1, data2);
   }
 
   function bindInput() {
@@ -978,7 +1880,11 @@ export function createSynthModule({
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || state.playbackCycle !== cycle) return;
           if (!shouldPlay()) return;
-          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, preset());
+          const currentPreset = activePreset();
+          if (currentPreset.samples) loadPcmPreset(currentPreset);
+          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+          voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
+          if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
           state.playbackVoices.add(voice);
           const clippedDuration = Math.min(event.duration, loopEnd - Math.max(event.start, loopStart));
           const noteOffTimer = window.setTimeout(() => {
@@ -1074,7 +1980,11 @@ export function createSynthModule({
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || !state.externalSync) return;
           if (!shouldPlay()) return;
-          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, preset());
+          const currentPreset = activePreset();
+          if (currentPreset.samples) loadPcmPreset(currentPreset);
+          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+          voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
+          if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
           state.playbackVoices.add(voice);
           const noteOffTimer = window.setTimeout(() => {
             voice.stop();
@@ -1111,6 +2021,15 @@ export function createSynthModule({
     return rootNote + intervals[normalizedDegree] + octaveOffset * 12;
   }
 
+  function pushGeneratedNote(target, root, intervals, degree, octave, velocity, start, duration) {
+    target.push(clampNoteToTimeline({
+      note: clamp(scaleNote(root, intervals, degree, octave), LOW_NOTE, HIGH_NOTE),
+      velocity,
+      start,
+      duration,
+    }));
+  }
+
   function generateMidiPhrase() {
     const { rootNote, scaleName, intervals } = harmonicContext();
     const grid = snapGrid();
@@ -1120,6 +2039,8 @@ export function createSynthModule({
     const selectedProgram = Number(programSelect?.value || 0);
     const isBassSound = selectedProgram === 33 || selectedProgram === 38;
     const isPadSound = [48, 52, 88].includes(selectedProgram);
+    const octaveOffset = generateOctaveOffset();
+    const density = generateDensityAmount();
     const phraseLength = Math.max(grid, loopEnd - loopStart);
     const phraseNotes = [];
     const motifs = [
@@ -1127,45 +2048,71 @@ export function createSynthModule({
       [0, 4, 2, 5, 4, 2, 1, 0],
       [0, 1, 2, 4, 2, 0, 5, 4],
       [0, 2, 3, 5, 4, 2, 0, 2],
+      [0, 0, 4, 5, 3, 2, 4, 1],
+      [4, 2, 0, 1, 2, 5, 4, 2],
+      [0, 5, 4, 2, 3, 4, 1, 0],
+      [2, 4, 5, 7, 5, 4, 2, 0],
     ];
+    const rhythmPatterns = isBassSound
+      ? [[0, 2, 4, 6], [0, 3, 4, 7], [0, 2, 5, 7], [0, 4, 6], [0, 3, 5], [0, 2, 6, 7]]
+      : isPadSound
+        ? [[0], [0, 4], [0, 6]]
+        : [[0, 1, 3, 4, 6], [0, 2, 3, 5, 7], [0, 2, 4, 5, 7], [1, 2, 4, 6], [0, 3, 5, 6, 7], [0, 2, 3, 6], [1, 3, 4, 7], [0, 1, 4, 7]];
     const motif = choose(motifs);
-    const baseOctave = isBassSound ? 0 : isPadSound ? 3 : 2;
+    const rhythm = choose(rhythmPatterns);
+    const phraseMode = choose(["motif", "answer", "arp", "skip"]);
+    const baseOctave = (isBassSound ? 0 : isPadSound ? 3 : 2) + octaveOffset;
     const root = isBassSound ? rootNote : rootNote + 12;
 
     for (let position = 0; position < phraseLength - grid / 2; position += grid) {
       const stepIndex = Math.round(position / grid);
       const beatIndex = Math.floor(position / (bar / BEATS_PER_BAR));
+      const phraseStep = stepIndex % 8;
+      const barStep = stepIndex % 16;
       const strongBeat = stepIndex % 4 === 0;
-      const shouldPlay = isPadSound ? stepIndex % 8 === 0 : strongBeat || chance(isBassSound ? 0.38 : 0.68);
+      const pickup = barStep === 14 || barStep === 15;
+      const syncopation = [3, 6, 7, 10, 11, 14].includes(barStep);
+      if (!isPadSound && !strongBeat && density < 0.28 && chance(0.72 - density * 1.8)) continue;
+      const shouldPlay = isPadSound
+        ? rhythm.includes(phraseStep) && chance(0.16 + density * 0.84)
+        : (rhythm.includes(phraseStep) && chance(0.08 + density * 0.92))
+          || (strongBeat && chance(0.12 + density * 0.48))
+          || (syncopation && chance(isBassSound ? density * 0.34 : density * 0.62));
       if (!shouldPlay) continue;
 
-      const degree = strongBeat
-        ? choose([0, 0, 2, 4])
+      let degree = strongBeat
+        ? choose([0, 0, 2, 4, 5])
         : motif[stepIndex % motif.length];
-      const velocity = strongBeat ? 108 : Math.round(74 + Math.random() * 28);
+      if (phraseMode === "answer" && beatIndex >= 4) degree += choose([1, 2, -1]);
+      if (phraseMode === "skip" && !strongBeat) degree += choose([-2, 0, 3]);
+      const velocity = strongBeat
+        ? Math.round(98 + Math.random() * 16)
+        : pickup
+          ? Math.round(62 + Math.random() * 26)
+          : Math.round(68 + Math.random() * 32);
       const duration = isPadSound
         ? Math.min(bar, phraseLength - position)
-        : Math.min(grid * choose([1, 1, 2]), phraseLength - position);
+        : Math.min(grid * choose(phraseMode === "arp" ? [0.5, 1, 1, 1, 2] : [0.5, 1, 1, 2, 3]), phraseLength - position);
 
       if (isPadSound) {
-        const chordDegrees = scaleName === "major" ? [0, 2, 4] : [0, 2, 4];
+        const chordDegrees = choose([[0, 2, 4], [0, 3, 4], [0, 2, 5]]);
         chordDegrees.forEach((offset, chordIndex) => {
-          phraseNotes.push(clampNoteToTimeline({
-            note: clamp(scaleNote(root, intervals, degree + offset, baseOctave), LOW_NOTE, HIGH_NOTE),
-            velocity: velocity - chordIndex * 8,
-            start: loopStart + position,
-            duration,
-          }));
+          pushGeneratedNote(phraseNotes, root, intervals, degree + offset, baseOctave, velocity - chordIndex * 8, loopStart + position, duration);
         });
         continue;
       }
 
-      phraseNotes.push(clampNoteToTimeline({
-        note: clamp(scaleNote(root, intervals, degree, baseOctave + (beatIndex > 3 && !isBassSound && chance(0.34) ? 1 : 0)), LOW_NOTE, HIGH_NOTE),
-        velocity,
-        start: loopStart + position,
-        duration,
-      }));
+      const noteOctave = baseOctave + (beatIndex > 3 && !isBassSound && chance(0.34) ? 1 : 0);
+      pushGeneratedNote(phraseNotes, root, intervals, degree, noteOctave, velocity, loopStart + position, duration);
+      if (!isBassSound && phraseMode === "arp" && strongBeat && position + grid < phraseLength && chance(0.08 + density * 0.86)) {
+        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([2, 4, 5]), noteOctave, Math.max(62, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+      }
+      if (!isPadSound && !isBassSound && pickup && position + grid * 0.5 < phraseLength && chance(density * 0.76)) {
+        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([-1, 1, 2]), noteOctave, Math.max(55, velocity - 12), loopStart + position + grid * 0.5, Math.min(grid * 0.5, phraseLength - position - grid * 0.5));
+      }
+      if (isBassSound && syncopation && position + grid < phraseLength && chance(density * 0.48)) {
+        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([0, -2, 2]), baseOctave, Math.max(58, velocity - 14), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+      }
     }
 
     if (!phraseNotes.length) {
@@ -1182,7 +2129,7 @@ export function createSynthModule({
     state.selectedIndex = null;
     sortNotesKeepSelection();
     renderNotes();
-    setStatus(`Generated ${phraseNotes.length} MIDI notes in ${scaleName}.`);
+    setStatus(`Generated ${phraseNotes.length} MIDI notes in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
   }
 
   function init() {
@@ -1302,6 +2249,26 @@ export function createSynthModule({
       state.selectedInputId = inputSelect.value;
       bindInput();
     });
+    programSelect?.addEventListener("change", () => {
+      loadPcmPreset(preset());
+    });
+    userPcmInput?.addEventListener("change", (event) => {
+      loadUserPcmFile(event.target.files?.[0]);
+      event.target.value = "";
+    });
+    userPcmDropZone?.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      userPcmDropZone.classList.add("is-dragging");
+    });
+    userPcmDropZone?.addEventListener("dragleave", () => {
+      userPcmDropZone.classList.remove("is-dragging");
+    });
+    userPcmDropZone?.addEventListener("drop", (event) => {
+      event.preventDefault();
+      userPcmDropZone.classList.remove("is-dragging");
+      loadUserPcmFile(event.dataTransfer?.files?.[0]);
+    });
+    loadPcmPreset(preset());
     window.addEventListener("keydown", (event) => {
       if (!state.selectedIndices.size) return;
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;

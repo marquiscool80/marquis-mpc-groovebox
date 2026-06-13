@@ -122,6 +122,24 @@ function humanFillVelocity(index, total, low = 0.66, high = 1.08) {
   return Math.max(0.25, Math.min(1.25, low + ramp * (high - low) + randomBetween(-0.07, 0.06)));
 }
 
+function addSnareHit(activeSteps, stepParams, step, velocity = 1, options = {}) {
+  if (step < 0 || step >= STEP_COUNT) return;
+  activeSteps.add(step);
+  stepParams[step].velocity = normalizeVelocity(velocity);
+  if (options.flam) stepParams[step].flam = true;
+  if (options.roll) stepParams[step].snareRoll = normalizeSnareRoll(options.roll);
+  if (Number.isFinite(options.pitch)) stepParams[step].pitch = options.pitch;
+}
+
+function addHatHit(activeSteps, stepParams, step, velocity = 1, options = {}) {
+  if (step < 0 || step >= STEP_COUNT) return;
+  activeSteps.add(step);
+  stepParams[step].velocity = normalizeVelocity(velocity);
+  if (options.ratchet) stepParams[step].ratchet = normalizeRatchet(options.ratchet);
+  if (options.ratchetMode) stepParams[step].ratchetMode = normalizeRatchetMode(options.ratchetMode);
+  if (Number.isFinite(options.pitch)) stepParams[step].pitch = normalizePitch(options.pitch);
+}
+
 function generatedSequence(trackId, density = 60) {
   const activeSteps = new Set();
   const stepParams = emptyStepParams();
@@ -134,38 +152,97 @@ function generatedSequence(trackId, density = 60) {
     addSteps(activeSteps, [14, 30, 46, 60], densityProbability(0.45, density));
     addSteps(activeSteps, [3, 19, 35, 51], densityProbability(0.18, density));
   } else if (trackId === 2) {
-    addSteps(activeSteps, everyStep(32, 16));
-    addSteps(activeSteps, everyStep(32, 48), densityProbability(0.9, density, 0.55));
-    addSteps(activeSteps, [23, 31, 44, 55], densityProbability(0.35, density));
-    addSteps(activeSteps, [13, 29, 45, 61], densityProbability(0.18, density));
+    [16, 48].forEach((step) => addSnareHit(activeSteps, stepParams, step, randomBetween(1.02, 1.16)));
+    [4, 36].forEach((step) => {
+      if (Math.random() < densityProbability(0.36, density, 0.04)) {
+        addSnareHit(activeSteps, stepParams, step, randomBetween(0.48, 0.68), { pitch: -1 });
+      }
+    });
+    [23, 31, 44, 55].forEach((step) => {
+      if (Math.random() < densityProbability(0.42, density, 0.04)) {
+        addSnareHit(activeSteps, stepParams, step, randomBetween(0.5, 0.82), {
+          flam: Math.random() < 0.22 + amount * 0.24,
+          pitch: choose([-1, 0, 0, 1]),
+        });
+      }
+    });
+    [13, 29, 45, 61].forEach((step) => {
+      if (Math.random() < densityProbability(0.3, density)) {
+        addSnareHit(activeSteps, stepParams, step, randomBetween(0.34, 0.58), { pitch: choose([-2, -1, 0]) });
+      }
+    });
+    if (amount > 0.58) {
+      [8, 24, 40, 56].forEach((step) => {
+        if (Math.random() < densityProbability(0.24 + amount * 0.22, density)) {
+          addSnareHit(activeSteps, stepParams, step, randomBetween(0.38, 0.64), { pitch: -1 });
+        }
+      });
+    }
+    if (amount > 0.76) {
+      [14, 15, 30, 47, 62, 63].forEach((step, index) => {
+        if (Math.random() < densityProbability(0.5 + amount * 0.24, density, 0.08)) {
+          addSnareHit(activeSteps, stepParams, step, humanFillVelocity(index, 6, 0.38, 0.82), {
+            roll: step % 16 >= 14 ? choose([2, 3]) : 1,
+            flam: step % 16 === 15 && Math.random() < 0.46,
+            pitch: step % 16 >= 14 ? choose([0, 1, 2]) : choose([-1, 0]),
+          });
+        }
+      });
+    }
   } else if (trackId === 3) {
     addSteps(activeSteps, everyStep(32, 16), densityProbability(0.75, density, 0.18));
     addSteps(activeSteps, everyStep(32, 48), densityProbability(0.95, density, 0.55));
     addSteps(activeSteps, [15, 47], densityProbability(0.38, density));
   } else if (trackId === 4) {
-    addSteps(activeSteps, everyStep(4, 0), densityProbability(0.98, density, 0.5));
-    addSteps(activeSteps, everyStep(4, 2), densityProbability(0.9, density, 0.1));
-    addSteps(activeSteps, everyStep(2, 1), densityProbability(0.34, density));
+    everyStep(4, 0).forEach((step, index) => {
+      if (Math.random() < densityProbability(0.98, density, 0.5)) {
+        addHatHit(activeSteps, stepParams, step, randomBetween(index % 2 === 0 ? 0.86 : 0.78, index % 2 === 0 ? 1.0 : 0.92));
+      }
+    });
+    everyStep(4, 2).forEach((step) => {
+      if (Math.random() < densityProbability(0.9, density, 0.1)) {
+        addHatHit(activeSteps, stepParams, step, randomBetween(0.66, 0.84), { pitch: choose([-1, 0]) });
+      }
+    });
+    everyStep(2, 1).forEach((step) => {
+      if (Math.random() < densityProbability(0.34, density)) {
+        addHatHit(activeSteps, stepParams, step, randomBetween(0.58, 0.74), { pitch: choose([-1, 0]) });
+      }
+    });
     everyStep(8, 6).forEach((step) => {
       if (Math.random() < densityProbability(0.65, density)) {
-        activeSteps.add(step);
-        stepParams[step].ratchet = amount > 0.72 ? 3 : 2;
+        addHatHit(activeSteps, stepParams, step, randomBetween(0.68, 0.84), {
+          ratchet: amount > 0.72 ? 3 : 2,
+        });
       }
     });
     [14, 30, 46, 62].forEach((step) => {
       if (Math.random() < densityProbability(0.48, density)) {
-        activeSteps.add(step);
-        stepParams[step].ratchet = amount > 0.82 ? 4 : 3;
-        stepParams[step].ratchetMode = Math.random() < 0.5 ? "triple" : "pitch-up";
-        stepParams[step].pitch = 7;
+        addHatHit(activeSteps, stepParams, step, randomBetween(0.72, 0.92), {
+          ratchet: amount > 0.82 ? 4 : 3,
+          ratchetMode: Math.random() < 0.5 ? "triple" : "pitch-up",
+          pitch: 2,
+        });
       }
     });
     everyStep(8, 0).forEach((step) => {
-      stepParams[step].pitch = Math.random() < 0.5 ? -3 : 0;
+      stepParams[step].pitch = Math.random() < 0.5 ? -1 : 0;
     });
   } else if (trackId === 5) {
-    bars.forEach((barStart) => addSteps(activeSteps, [barStart + 6, barStart + 14], densityProbability(0.82, density, 0.08)));
-    addSteps(activeSteps, [31, 63], densityProbability(0.55, density));
+    bars.forEach((barStart, barIndex) => {
+      [barStart + 6, barStart + 14].forEach((step, index) => {
+        if (Math.random() < densityProbability(0.82, density, 0.08)) {
+          addHatHit(activeSteps, stepParams, step, randomBetween(index === 0 ? 0.72 : 0.82, index === 0 ? 0.92 : 1.04), {
+            pitch: barIndex % 2 === 0 ? 0 : -1,
+          });
+        }
+      });
+    });
+    [31, 63].forEach((step) => {
+      if (Math.random() < densityProbability(0.55, density)) {
+        addHatHit(activeSteps, stepParams, step, randomBetween(0.9, 1.08), { pitch: 1 });
+      }
+    });
   } else if (trackId === 6) {
     bars.forEach((barStart) => addSteps(activeSteps, [barStart + 3, barStart + 10, barStart + 13], densityProbability(0.62, density)));
   } else if (trackId === 7) {
@@ -205,15 +282,24 @@ function generatedFill(trackId, density = 60, fillStart = 48) {
       const step = fillStart + offset;
       if (step < 0 || step >= STEP_COUNT) return;
       activeSteps.add(step);
-      stepParams[step].velocity = humanFillVelocity(index, rollOffsets.length, 0.52, 1.18);
+      stepParams[step].velocity = humanFillVelocity(index, rollOffsets.length, 0.46, offset >= 10 ? 0.9 : 1.04);
       stepParams[step].snareRoll = offset >= 14 ? choose([3, 4, 5]) : offset >= 10 ? choose([2, 3]) : 1;
+      if (stepParams[step].snareRoll > 1) {
+        stepParams[step].velocity = Math.min(stepParams[step].velocity, offset >= 14 ? 0.86 : 0.94);
+      }
       stepParams[step].flam = offset === 15 || (offset >= 12 && Math.random() < densityProbability(0.3, density));
       stepParams[step].pitch = offset >= 13 ? choose([0, 1, 1, 2]) : choose([-1, 0, 0, 1]);
     });
   } else if (trackId === 3) {
     addSteps(activeSteps, choose([[7, 11, 15], [6, 10, 14, 15], [3, 8, 12, 15]]).map((offset) => fillStart + offset), densityProbability(0.76, density, 0.18));
   } else if (trackId === 4) {
-    addSteps(activeSteps, steps(0, 2, 4, 6, 8, 10, 12, 14), densityProbability(0.95, density, 0.5));
+    steps(0, 2, 4, 6, 8, 10, 12, 14).forEach((step, index) => {
+      if (Math.random() < densityProbability(0.95, density, 0.5)) {
+        addHatHit(activeSteps, stepParams, step, humanFillVelocity(index, 8, 0.48, 0.92), {
+          pitch: index % 2 === 0 ? 0 : -1,
+        });
+      }
+    });
     choose([[11, 13, 15], [10, 12, 14, 15], [9, 11, 13, 14, 15]]).map((offset) => fillStart + offset).forEach((step, index) => {
       if (Math.random() < densityProbability(0.78, density)) {
         activeSteps.add(step);
@@ -335,7 +421,7 @@ function snareRollDelaySeconds(hit, roll, stepSeconds) {
 function snareRollVelocity(hit, roll, velocity) {
   if (roll <= 1) return normalizeVelocity(velocity);
   const ramp = hit / (roll - 1);
-  return normalizeVelocity(velocity) * (0.58 + ramp * 0.42);
+  return normalizeVelocity(velocity) * (0.52 + ramp * 0.36);
 }
 
 function flamDelaySeconds(stepSeconds) {
@@ -426,12 +512,14 @@ export function createSequencer({
     globalSnapshots: readStoredGlobalDrumSnapshots(),
     timer: null,
     nextStepTime: 0,
+    openHatVoices: [],
     uiTimers: [],
     playing: false,
   };
   let paintState = null;
   let pitchDrag = null;
   let ratchetDrag = null;
+  let velocityDrag = null;
 
   function visibleStart() {
     return state.visiblePage * VISIBLE_STEPS;
@@ -583,8 +671,12 @@ export function createSequencer({
 
       const head = document.createElement("div");
       head.className = "track-head";
-      const hatHint = track.id === 4 ? "<em>Drag=pitch / Alt-drag=ratchet / Shift+Alt=mode</em>" : "";
-      const snareHint = track.id === 2 ? "<em>Shift-click=flam</em>" : "";
+      const hatHint = track.id === 4
+        ? "<em>Drag=pitch / Ctrl-drag=velocity / Alt-drag=ratchet / Shift+Alt=mode</em>"
+        : track.id === 5
+          ? "<em>Ctrl-drag=velocity</em>"
+          : "";
+      const snareHint = track.id === 2 ? "<em>Drag=velocity / Shift-click=flam</em>" : "";
       head.innerHTML = `
         <span class="track-number">${String(track.id).padStart(2, "0")}</span>
         <button class="track-audition" type="button" aria-label="${track.name} sample spielen">▶</button>
@@ -648,6 +740,13 @@ export function createSequencer({
           button.dataset.ratchetLabel = ratchetLabel(track.stepParams[index]);
           button.dataset.pitch = String(normalizePitch(track.stepParams[index]?.pitch));
           button.dataset.pitchLabel = pitchLabel(track.stepParams[index]?.pitch);
+        }
+        if (track.id === 2 || track.id === 4 || track.id === 5) {
+          const velocityValue = Math.round(normalizeVelocity(track.stepParams[index]?.velocity) * 100);
+          if (track.id === 2 || velocityValue !== 100) {
+            button.dataset.velocity = String(velocityValue);
+            button.dataset.velocityLabel = `${velocityValue}`;
+          }
         }
         if (track.id === 2) {
           button.dataset.flam = String(normalizeFlam(track.stepParams[index]?.flam));
@@ -803,6 +902,21 @@ export function createSequencer({
           paintState = null;
           return;
         }
+        if (track.id === 2 || ((track.id === 4 || track.id === 5) && event.ctrlKey)) {
+          velocityDrag = {
+            button,
+            changed: false,
+            pointerId: event.pointerId,
+            startVelocity: normalizeVelocity(track.stepParams[step].velocity),
+            startActive: track.activeSteps.has(step),
+            startY: event.clientY,
+            step,
+            track,
+          };
+          button.setPointerCapture?.(event.pointerId);
+          paintState = null;
+          return;
+        }
         if (track.id === 4 && event.altKey) {
           ratchetDrag = {
             button,
@@ -869,6 +983,26 @@ export function createSequencer({
           paintState = null;
           return;
         }
+        if (velocityDrag && velocityDrag.track === track && velocityDrag.pointerId === event.pointerId && event.buttons === 1) {
+          const dragDistance = velocityDrag.startY - event.clientY;
+          const velocityOffset = Math.trunc(dragDistance / 7) * 0.05;
+          if (velocityOffset === 0) return;
+          const next = normalizeVelocity(velocityDrag.startVelocity + velocityOffset);
+          velocityDrag.changed = true;
+          track.stepParams[velocityDrag.step].velocity = next;
+          track.activeSteps.add(velocityDrag.step);
+          const velocityLabel = Math.round(next * 100);
+          if (track.id === 2 || velocityLabel !== 100) {
+            velocityDrag.button.dataset.velocity = String(velocityLabel);
+            velocityDrag.button.dataset.velocityLabel = `${velocityLabel}`;
+          } else {
+            delete velocityDrag.button.dataset.velocity;
+            delete velocityDrag.button.dataset.velocityLabel;
+          }
+          velocityDrag.button.classList.add("is-active");
+          paintState = null;
+          return;
+        }
         if (!pitchDrag || pitchDrag.track !== track || pitchDrag.pointerId !== event.pointerId || event.buttons !== 1) return;
         const dragDistance = pitchDrag.startY - event.clientY;
         const pitchOffset = Math.trunc(dragDistance / 9);
@@ -889,6 +1023,9 @@ export function createSequencer({
         setStepState(track, button, step, paintState.active);
       });
       steps.addEventListener("pointerup", (event) => {
+        if (velocityDrag && velocityDrag.track === track && velocityDrag.pointerId === event.pointerId && !velocityDrag.changed) {
+          setStepState(track, velocityDrag.button, velocityDrag.step, !velocityDrag.startActive);
+        }
         if (ratchetDrag && ratchetDrag.track === track && ratchetDrag.pointerId === event.pointerId && !ratchetDrag.changed) {
           const params = track.stepParams[ratchetDrag.step];
           if (!ratchetDrag.modeChanged) {
@@ -902,6 +1039,7 @@ export function createSequencer({
         paintState = null;
         pitchDrag = null;
         ratchetDrag = null;
+        velocityDrag = null;
       });
       steps.addEventListener("pointerleave", (event) => {
         if (event.buttons !== 1) paintState = null;
@@ -1022,21 +1160,45 @@ export function createSequencer({
       }
     }
     if (shouldPlay()) {
+      const openHat = state.tracks.find((track) => track.id === 5);
+      const closedHat = state.tracks.find((track) => track.id === 4);
+      const chokeOpenHat = (delay = 0) => {
+        const stopAt = audio.context.currentTime + Math.max(0, Number(delay || 0));
+        state.openHatVoices.forEach((voice) => voice.stop?.(stopAt, 0.01));
+        state.openHatVoices = [];
+      };
       state.tracks.forEach((track) => {
         if (hasSolo && !track.solo) return;
         if (!hasSolo && track.muted) return;
         const localStep = trackStep(stepIndex, track);
+        const openHatCanPlay = openHat && (!hasSolo || openHat.solo) && !openHat.muted;
+        const openHatActive = openHatCanPlay && openHat.activeSteps.has(trackStep(stepIndex, openHat));
+        const closedHatCanPlay = closedHat && (!hasSolo || closedHat.solo) && !closedHat.muted;
+        if (track.id === 4 && openHatActive) return;
         if (track.activeSteps.has(localStep) && track.id === 4) {
+          chokeOpenHat(scheduleLead + swingDelay);
           const params = track.stepParams[localStep];
           const ratchet = normalizeRatchet(params.ratchet);
           const mode = normalizeRatchetMode(params.ratchetMode);
+          const velocity = normalizeVelocity(params.velocity);
           for (let hit = 0; hit < ratchet; hit += 1) {
             const hatDrift = 2 ** (((Math.random() * 0.36) - 0.18) / 12);
-            audio.trigger(track.buffer, track.level / Math.sqrt(ratchet), {
+            audio.trigger(track.buffer, (track.level * velocity) / Math.sqrt(ratchet), {
               delay: scheduleLead + swingDelay + ratchetDelaySeconds(hit, ratchet, currentStepMs / 1000, mode),
               playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
             });
           }
+        } else if (track.activeSteps.has(localStep) && track.id === 5) {
+          const params = track.stepParams[localStep];
+          const velocity = normalizeVelocity(params.velocity);
+          const voice = audio.trigger(track.buffer, track.level * velocity, {
+            delay: scheduleLead + swingDelay,
+            timeHumanize: true,
+            onended: () => {
+              state.openHatVoices = state.openHatVoices.filter((item) => item !== voice);
+            },
+          });
+          if (voice) state.openHatVoices.push(voice);
         } else if (track.activeSteps.has(localStep) && track.id === 2) {
           const params = track.stepParams[localStep];
           const roll = normalizeSnareRoll(params.snareRoll);
@@ -1079,10 +1241,27 @@ export function createSequencer({
           for (let offset = 0; offset < TRIPLETS_PER_BEAT; offset += 1) {
             const localTriplet = tripletStep(stepIndex, track, offset);
             if (!track.tripletSteps.has(localTriplet)) continue;
-            audio.trigger(track.buffer, track.level * 0.92, {
-              delay: scheduleLead + (beatSeconds / TRIPLETS_PER_BEAT) * offset,
-              playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
-            });
+            const tripletDelay = scheduleLead + (beatSeconds / TRIPLETS_PER_BEAT) * offset;
+            if (track.id === 4 && openHatCanPlay) {
+              const openTriplet = tripletStep(stepIndex, openHat, offset);
+              if (openHat.tripletSteps.has(openTriplet)) continue;
+            }
+            if (track.id === 4) chokeOpenHat(tripletDelay);
+            if (track.id === 5) {
+              const voice = audio.trigger(track.buffer, track.level * 0.92 * normalizeVelocity(params.velocity), {
+                delay: tripletDelay,
+                playbackRate: 1,
+                onended: () => {
+                  state.openHatVoices = state.openHatVoices.filter((item) => item !== voice);
+                },
+              });
+              if (voice) state.openHatVoices.push(voice);
+            } else {
+              audio.trigger(track.buffer, track.level * 0.92 * (track.id === 4 ? normalizeVelocity(params.velocity) : 1), {
+                delay: tripletDelay,
+                playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
+              });
+            }
           }
         }
       });
@@ -1131,6 +1310,8 @@ export function createSequencer({
     state.uiTimers = [];
     state.step = 0;
     state.loopCount = 0;
+    state.openHatVoices.forEach((voice) => voice.stop?.(audio.context.currentTime, 0.006));
+    state.openHatVoices = [];
     playButton.textContent = "Play";
     onStop?.();
     document.querySelectorAll(".step.is-current").forEach((step) => step.classList.remove("is-current"));

@@ -332,6 +332,8 @@
               <select class="gm-program">
                 <option value="0">Acoustic Grand Piano</option>
                 <option value="4">Electric Piano</option>
+                <option value="7">Clavinet</option>
+                <option value="11">Vibraphone</option>
                 <option value="16">Drawbar Organ</option>
                 <option value="24">Nylon Guitar</option>
                 <option value="25">Steel Guitar</option>
@@ -339,10 +341,57 @@
                 <option value="38">Synth Bass 1</option>
                 <option value="48">Strings</option>
                 <option value="52">Choir Aahs</option>
+                <option value="62">Synth Brass</option>
                 <option value="80">Square Lead</option>
                 <option value="81">Saw Lead</option>
                 <option value="88">New Age Pad</option>
+                <option value="90">PCM Piano Stack</option>
+                <option value="91">PCM Bell</option>
+                <option value="92">PCM Choir Pad</option>
+                <option value="93">PCM Pick Bass</option>
+                <option value="94">PCM Orch Hit</option>
+                <option value="95">VSCO Cello Ens</option>
+                <option value="96">VSCO Violin</option>
+                <option value="97">VSCO Flute</option>
+                <option value="98">VSCO Mallets</option>
+                <option value="99">VSCO Low Brass</option>
+                <option value="100">VSCO Timpani</option>
+                <option value="101">Iowa Piano MF</option>
+                <option value="102">AKWF Analog</option>
+                <option value="103">AKWF Bright</option>
+                <option value="104">AKWF Hollow</option>
+                <option value="105">AKWF Digital</option>
               </select>
+            </label>
+            <label>
+              <span>Synth Vol</span>
+              <input class="synth-level" type="range" min="0" max="150" value="100">
+            </label>
+            <label>
+              <span>Cutoff</span>
+              <input class="synth-cutoff" type="range" min="20" max="160" value="100">
+            </label>
+            <label>
+              <span>Res</span>
+              <input class="synth-resonance" type="range" min="0" max="200" value="100">
+            </label>
+            <label>
+              <span>Drive</span>
+              <input class="synth-drive" type="range" min="0" max="200" value="100">
+            </label>
+            <label>
+              <span>Attack</span>
+              <input class="synth-attack" type="range" min="0" max="200" value="100">
+            </label>
+            <label>
+              <span>Release</span>
+              <input class="synth-release" type="range" min="20" max="240" value="100">
+            </label>
+            <label class="pcm-drop-zone">
+              <span>User PCM</span>
+              <input class="user-pcm-input" type="file" accept="audio/*">
+              <strong class="user-pcm-name">Drop WAV/AIFF</strong>
+              <small>Root note: C4</small>
             </label>
           </div>
           <div class="midi-inspector">
@@ -371,6 +420,16 @@
               <button class="module-toggle solo-toggle synth-solo" type="button" aria-pressed="false" title="Solo synth">S</button>
             </div>
             <button class="module-action midi-generate" type="button">Gen MIDI</button>
+            <label class="module-inline-control">
+              <span>Oct</span>
+              <select class="midi-generate-octave">
+                <option value="2">+2</option>
+                <option value="1">+1</option>
+                <option value="0" selected>0</option>
+                <option value="-1">-1</option>
+                <option value="-2">-2</option>
+              </select>
+            </label>
             <button class="module-action midi-quantize" type="button">Quantize</button>
           </div>
           <div class="synth-snapshots track-snapshots" aria-label="Synth snapshots"></div>

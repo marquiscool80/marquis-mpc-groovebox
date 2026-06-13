@@ -10,7 +10,7 @@ export function createAudioEngine() {
   }
 
   function trigger(buffer, level = 0.8, options = {}) {
-    if (!buffer) return;
+    if (!buffer) return null;
     if (context.state === "suspended") context.resume();
 
     const source = context.createBufferSource();
@@ -26,7 +26,28 @@ export function createAudioEngine() {
     gain.gain.value = Math.max(0, Math.min(1, level * gainDrift));
     source.connect(gain);
     gain.connect(context.destination);
-    source.start(context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift));
+    const startAt = context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift);
+    let stopped = false;
+    source.start(startAt);
+    source.onended = () => {
+      stopped = true;
+      options.onended?.();
+    };
+    return {
+      stop(time = context.currentTime, fade = 0.012) {
+        if (stopped) return;
+        stopped = true;
+        const stopAt = Math.max(context.currentTime, Number(time || context.currentTime));
+        try {
+          gain.gain.cancelScheduledValues(stopAt);
+          gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value || 0.0001), stopAt);
+          gain.gain.exponentialRampToValueAtTime(0.0001, stopAt + fade);
+          source.stop(stopAt + fade + 0.002);
+        } catch (error) {
+          // Source may have already ended or not be stoppable in this state.
+        }
+      },
+    };
   }
 
   async function serializeBuffer(buffer) {
