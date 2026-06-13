@@ -714,6 +714,131 @@ function makeSaturationCurve(amount = 0) {
   return curve;
 }
 
+function makeReverbImpulse(context, seconds = 4.2, decay = 4.8) {
+  const length = Math.max(1, Math.floor(context.sampleRate * seconds));
+  const impulse = context.createBuffer(2, length, context.sampleRate);
+  for (let channel = 0; channel < impulse.numberOfChannels; channel += 1) {
+    const data = impulse.getChannelData(channel);
+    let smoothed = 0;
+    for (let index = 0; index < length; index += 1) {
+      const position = index / length;
+      const noise = Math.random() * 2 - 1;
+      smoothed = smoothed * 0.72 + noise * 0.28;
+      const bloom = Math.sin(position * Math.PI) ** 0.35;
+      data[index] = smoothed * bloom * ((1 - position) ** decay);
+    }
+  }
+  return impulse;
+}
+
+function createSynthFxBus(context) {
+  const input = context.createGain();
+  const dry = context.createGain();
+  const reverb = context.createConvolver();
+  const reverbGain = context.createGain();
+  const delay = context.createDelay(1.6);
+  const delayTone = context.createBiquadFilter();
+  const delayDrive = context.createWaveShaper();
+  const delayFeedback = context.createGain();
+  const delayGain = context.createGain();
+  const adaDelay = context.createDelay(0.04);
+  const adaFeedback = context.createGain();
+  const adaGain = context.createGain();
+  const adaLfo = context.createOscillator();
+  const adaDepth = context.createGain();
+  const jetDelay = context.createDelay(0.05);
+  const jetFeedback = context.createGain();
+  const jetGain = context.createGain();
+  const jetLfo = context.createOscillator();
+  const jetDepth = context.createGain();
+  const junoDelayA = context.createDelay(0.04);
+  const junoDelayB = context.createDelay(0.04);
+  const junoGain = context.createGain();
+  const junoLfo = context.createOscillator();
+  const junoDepthA = context.createGain();
+  const junoDepthB = context.createGain();
+
+  dry.gain.value = 1;
+  reverb.buffer = makeReverbImpulse(context);
+  reverbGain.gain.value = 0;
+  delay.delayTime.value = 0.34;
+  delayTone.type = "lowpass";
+  delayTone.frequency.value = 4200;
+  delayTone.Q.value = 0.55;
+  delayDrive.curve = makeSaturationCurve(0.18);
+  delayDrive.oversample = "2x";
+  delayFeedback.gain.value = 0;
+  delayGain.gain.value = 0;
+  adaDelay.delayTime.value = 0.0038;
+  adaFeedback.gain.value = 0.08;
+  adaGain.gain.value = 0;
+  adaLfo.type = "sine";
+  adaLfo.frequency.value = 0.18;
+  adaDepth.gain.value = 0;
+  jetDelay.delayTime.value = 0.0012;
+  jetFeedback.gain.value = 0.18;
+  jetGain.gain.value = 0;
+  jetLfo.type = "sine";
+  jetLfo.frequency.value = 0.34;
+  jetDepth.gain.value = 0;
+  junoDelayA.delayTime.value = 0.009;
+  junoDelayB.delayTime.value = 0.013;
+  junoGain.gain.value = 0;
+  junoLfo.type = "triangle";
+  junoLfo.frequency.value = 0.82;
+  junoDepthA.gain.value = 0;
+  junoDepthB.gain.value = 0;
+
+  input.connect(dry).connect(context.destination);
+  input.connect(reverb).connect(reverbGain).connect(context.destination);
+  input.connect(delay);
+  delay.connect(delayTone);
+  delayTone.connect(delayGain).connect(context.destination);
+  delayTone.connect(delayDrive).connect(delayFeedback).connect(delay);
+  input.connect(adaDelay);
+  adaDelay.connect(adaFeedback).connect(adaDelay);
+  adaDelay.connect(adaGain).connect(context.destination);
+  adaLfo.connect(adaDepth).connect(adaDelay.delayTime);
+  input.connect(jetDelay);
+  jetDelay.connect(jetFeedback).connect(jetDelay);
+  jetDelay.connect(jetGain).connect(context.destination);
+  jetLfo.connect(jetDepth).connect(jetDelay.delayTime);
+  input.connect(junoDelayA).connect(junoGain);
+  input.connect(junoDelayB).connect(junoGain);
+  junoGain.connect(context.destination);
+  junoLfo.connect(junoDepthA).connect(junoDelayA.delayTime);
+  junoLfo.connect(junoDepthB).connect(junoDelayB.delayTime);
+  adaLfo.start();
+  jetLfo.start();
+  junoLfo.start();
+
+  return {
+    input,
+    reverb,
+    reverbGain,
+    delay,
+    delayTone,
+    delayDrive,
+    delayFeedback,
+    delayGain,
+    adaDelay,
+    adaFeedback,
+    adaGain,
+    adaLfo,
+    adaDepth,
+    jetDelay,
+    jetFeedback,
+    jetGain,
+    jetLfo,
+    jetDepth,
+    junoGain,
+    junoLfo,
+    junoDepthA,
+    junoDepthB,
+    reverbSeconds: 4.2,
+  };
+}
+
 function makeNoiseBuffer(context) {
   const frameCount = Math.max(1, Math.floor(context.sampleRate * 0.8));
   const buffer = context.createBuffer(1, frameCount, context.sampleRate);
@@ -1053,6 +1178,7 @@ export function createSynthModule({
     modWheel: 0,
     userPcmPreset: null,
     userPcmLibrary: [],
+    fx: null,
     pcmBuffers: new Map(),
     pcmLoading: new Map(),
     snapshots: readStoredSynthSnapshots(),
@@ -1077,6 +1203,14 @@ export function createSynthModule({
   const synthDriveInput = root.querySelector(".synth-drive");
   const synthAttackInput = root.querySelector(".synth-attack");
   const synthReleaseInput = root.querySelector(".synth-release");
+  const synthReverbInput = root.querySelector(".synth-reverb");
+  const synthReverbSizeInput = root.querySelector(".synth-reverb-size");
+  const synthDelayInput = root.querySelector(".synth-delay");
+  const synthTapeSpeedInput = root.querySelector(".synth-tape-speed");
+  const synthDelayFeedbackInput = root.querySelector(".synth-delay-feedback");
+  const synthAdaFlangerInput = root.querySelector(".synth-ada-flanger");
+  const synthJetFlangerInput = root.querySelector(".synth-jet-flanger");
+  const synthJunoChorusInput = root.querySelector(".synth-juno-chorus");
   const userPcmInput = root.querySelector(".user-pcm-input");
   const userPcmDropZone = root.querySelector(".pcm-drop-zone");
   const userPcmName = root.querySelector(".user-pcm-name");
@@ -1108,7 +1242,16 @@ export function createSynthModule({
 
   function ensureAudio() {
     if (!state.context) state.context = new AudioContext();
+    if (!state.fx) {
+      state.fx = createSynthFxBus(state.context);
+      updateSynthFx();
+    }
     if (state.context.state === "suspended") state.context.resume();
+  }
+
+  function synthDestination() {
+    ensureAudio();
+    return state.fx?.input || state.context.destination;
   }
 
   function preset() {
@@ -1135,6 +1278,45 @@ export function createSynthModule({
 
   function synthLevel() {
     return clamp(Number(synthLevelInput?.value || 100) / 100, 0, 1.5);
+  }
+
+  function updateSynthFx() {
+    if (!state.fx || !state.context) return;
+    const now = state.context.currentTime;
+    const reverb = clamp(Number(synthReverbInput?.value || 0) / 100, 0, 1);
+    const reverbSize = clamp(Number(synthReverbSizeInput?.value || 55) / 100, 0, 1);
+    const delayMix = clamp(Number(synthDelayInput?.value || 0) / 100, 0, 1);
+    const tapeSpeed = clamp(Number(synthTapeSpeedInput?.value || 58) / 100, 0, 1);
+    const feedback = clamp(Number(synthDelayFeedbackInput?.value || 0) / 100, 0, 1);
+    const ada = clamp(Number(synthAdaFlangerInput?.value || 0) / 100, 0, 1);
+    const jet = clamp(Number(synthJetFlangerInput?.value || 0) / 100, 0, 1);
+    const juno = clamp(Number(synthJunoChorusInput?.value || 0) / 100, 0, 1);
+    const reverbSeconds = 2.4 + reverbSize * 8.8;
+    if (Math.abs(reverbSeconds - state.fx.reverbSeconds) > 0.7) {
+      state.fx.reverb.buffer = makeReverbImpulse(state.context, reverbSeconds, 3.6 + reverbSize * 4.8);
+      state.fx.reverbSeconds = reverbSeconds;
+    }
+    const delayTime = 0.62 * (0.16 / 0.62) ** tapeSpeed;
+    state.fx.reverbGain.gain.setTargetAtTime(reverb * 0.74, now, 0.03);
+    state.fx.delay.delayTime.setTargetAtTime(clamp(delayTime, 0.16, 0.62), now, 0.72);
+    state.fx.delayTone.frequency.setTargetAtTime(1350 + tapeSpeed * 3300, now, 0.14);
+    state.fx.delayDrive.curve = makeSaturationCurve(0.1 + feedback * 0.32);
+    state.fx.delayFeedback.gain.setTargetAtTime(feedback * 0.58, now, 0.12);
+    state.fx.delayGain.gain.setTargetAtTime(delayMix * 0.56, now, 0.03);
+    state.fx.adaDelay.delayTime.setTargetAtTime(0.003 + ada * 0.004, now, 0.04);
+    state.fx.adaLfo.frequency.setTargetAtTime(0.12 + ada * 0.48, now, 0.04);
+    state.fx.adaDepth.gain.setTargetAtTime(ada * 0.0038, now, 0.04);
+    state.fx.adaFeedback.gain.setTargetAtTime(0.06 + ada * 0.52, now, 0.04);
+    state.fx.adaGain.gain.setTargetAtTime(ada * 0.5, now, 0.03);
+    state.fx.jetDelay.delayTime.setTargetAtTime(0.0009 + jet * 0.0024, now, 0.035);
+    state.fx.jetLfo.frequency.setTargetAtTime(0.22 + jet * 0.95, now, 0.04);
+    state.fx.jetDepth.gain.setTargetAtTime(jet * 0.0028, now, 0.035);
+    state.fx.jetFeedback.gain.setTargetAtTime(0.12 + jet * 0.7, now, 0.035);
+    state.fx.jetGain.gain.setTargetAtTime(jet * 0.46, now, 0.03);
+    state.fx.junoLfo.frequency.setTargetAtTime(0.55 + juno * 1.35, now, 0.05);
+    state.fx.junoDepthA.gain.setTargetAtTime(juno * 0.0045, now, 0.05);
+    state.fx.junoDepthB.gain.setTargetAtTime(juno * -0.0038, now, 0.05);
+    state.fx.junoGain.gain.setTargetAtTime(juno * 0.44, now, 0.03);
   }
 
   function generateOctaveOffset() {
@@ -1842,7 +2024,7 @@ export function createSynthModule({
     window.setTimeout(() => {
       const currentPreset = activePreset();
       if (currentPreset.samples) loadPcmPreset(currentPreset);
-      const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+      const voice = createVoice(state.context, synthDestination(), event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
       voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
       if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
       window.setTimeout(() => voice.stop(), Math.max(1, event.duration * 1000));
@@ -1929,7 +2111,7 @@ export function createSynthModule({
     if (shouldPlay()) {
       const currentPreset = activePreset();
       if (currentPreset.samples) loadPcmPreset(currentPreset);
-      const voice = createVoice(state.context, state.context.destination, note, velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+      const voice = createVoice(state.context, synthDestination(), note, velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
       voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
       if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
       const voices = state.activeVoices.get(note) || [];
@@ -2116,7 +2298,7 @@ export function createSynthModule({
           if (!shouldPlay()) return;
           const currentPreset = activePreset();
           if (currentPreset.samples) loadPcmPreset(currentPreset);
-          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+          const voice = createVoice(state.context, synthDestination(), event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
           voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
           if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
           state.playbackVoices.add(voice);
@@ -2216,7 +2398,7 @@ export function createSynthModule({
           if (!shouldPlay()) return;
           const currentPreset = activePreset();
           if (currentPreset.samples) loadPcmPreset(currentPreset);
-          const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
+          const voice = createVoice(state.context, synthDestination(), event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
           voice.setPitchBend(state.pitchBendSemitones, state.context.currentTime);
           if (state.modWheel > 0.001) voice.setModWheel(state.modWheel, state.context.currentTime);
           state.playbackVoices.add(voice);
@@ -2543,6 +2725,19 @@ export function createSynthModule({
     [zoomSelect, vzoomSelect].forEach((control) => control?.addEventListener("change", () => {
       updateZoom();
       renderNotes();
+    }));
+    [
+      synthReverbInput,
+      synthReverbSizeInput,
+      synthDelayInput,
+      synthTapeSpeedInput,
+      synthDelayFeedbackInput,
+      synthAdaFlangerInput,
+      synthJetFlangerInput,
+      synthJunoChorusInput,
+    ].forEach((control) => control?.addEventListener("input", () => {
+      ensureAudio();
+      updateSynthFx();
     }));
     inputSelect?.addEventListener("change", () => {
       state.selectedInputId = inputSelect.value;

@@ -139,7 +139,7 @@ function addHatHit(activeSteps, stepParams, step, velocity = 1, options = {}) {
   if (Number.isFinite(options.pitch)) stepParams[step].pitch = normalizePitch(options.pitch);
 }
 
-function addKickHit(activeSteps, stepParams, step, velocity = 1) {
+function addBasicHit(activeSteps, stepParams, step, velocity = 1) {
   if (step < 0 || step >= STEP_COUNT) return;
   activeSteps.add(step);
   stepParams[step].velocity = normalizeVelocity(velocity);
@@ -152,20 +152,20 @@ function generatedSequence(trackId, density = 60) {
   const amount = densityAmount(density);
 
   if (trackId === 1) {
-    everyStep(16, 0).forEach((step) => addKickHit(activeSteps, stepParams, step, randomBetween(1.08, 1.18)));
+    everyStep(16, 0).forEach((step) => addBasicHit(activeSteps, stepParams, step, randomBetween(1.08, 1.18)));
     everyStep(16, 8).forEach((step) => {
       if (Math.random() < densityProbability(0.72, density, 0.12)) {
-        addKickHit(activeSteps, stepParams, step, randomBetween(0.88, 1.06));
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.88, 1.06));
       }
     });
     [14, 30, 46, 60].forEach((step) => {
       if (Math.random() < densityProbability(0.45, density)) {
-        addKickHit(activeSteps, stepParams, step, randomBetween(0.74, 0.96));
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.74, 0.96));
       }
     });
     [3, 19, 35, 51].forEach((step) => {
       if (Math.random() < densityProbability(0.18, density)) {
-        addKickHit(activeSteps, stepParams, step, randomBetween(0.62, 0.84));
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.62, 0.84));
       }
     });
   } else if (trackId === 2) {
@@ -205,9 +205,21 @@ function generatedSequence(trackId, density = 60) {
       });
     }
   } else if (trackId === 3) {
-    addSteps(activeSteps, everyStep(32, 16), densityProbability(0.75, density, 0.18));
-    addSteps(activeSteps, everyStep(32, 48), densityProbability(0.95, density, 0.55));
-    addSteps(activeSteps, [15, 47], densityProbability(0.38, density));
+    everyStep(32, 16).forEach((step) => {
+      if (Math.random() < densityProbability(0.75, density, 0.18)) {
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.92, 1.08));
+      }
+    });
+    everyStep(32, 48).forEach((step) => {
+      if (Math.random() < densityProbability(0.95, density, 0.55)) {
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.96, 1.14));
+      }
+    });
+    [15, 47].forEach((step) => {
+      if (Math.random() < densityProbability(0.38, density)) {
+        addBasicHit(activeSteps, stepParams, step, randomBetween(0.62, 0.86));
+      }
+    });
   } else if (trackId === 4) {
     everyStep(4, 0).forEach((step, index) => {
       if (Math.random() < densityProbability(0.98, density, 0.5)) {
@@ -750,6 +762,7 @@ export function createSequencer({
       const head = document.createElement("div");
       head.className = "track-head";
       const kickHint = track.id === 1 ? "<em>Ctrl-drag=velocity</em>" : "";
+      const clapHint = track.id === 3 ? "<em>Ctrl-drag=velocity</em>" : "";
       const hatHint = track.id === 4
         ? "<em>Drag=pitch / Ctrl-drag=velocity / Alt-drag=ratchet / Shift+Alt=mode</em>"
         : track.id === 5
@@ -763,6 +776,7 @@ export function createSequencer({
           <strong>${track.name}</strong>
           <small>${track.pad}</small>
           ${kickHint}
+          ${clapHint}
           ${hatHint}
           ${snareHint}
         </div>
@@ -838,7 +852,7 @@ export function createSequencer({
           button.dataset.pitch = String(normalizePitch(track.stepParams[index]?.pitch));
           button.dataset.pitchLabel = pitchLabel(track.stepParams[index]?.pitch);
         }
-        if (track.id === 1 || track.id === 2 || track.id === 4 || track.id === 5) {
+        if (track.id === 1 || track.id === 2 || track.id === 3 || track.id === 4 || track.id === 5) {
           const velocityValue = Math.round(normalizeVelocity(track.stepParams[index]?.velocity) * 100);
           if (track.id === 2 || velocityValue !== 100) {
             button.dataset.velocity = String(velocityValue);
@@ -1028,7 +1042,7 @@ export function createSequencer({
           paintState = null;
           return;
         }
-        if (((track.id === 1 || track.id === 2) && event.ctrlKey) || ((track.id === 4 || track.id === 5) && event.ctrlKey)) {
+        if (((track.id === 1 || track.id === 2 || track.id === 3) && event.ctrlKey) || ((track.id === 4 || track.id === 5) && event.ctrlKey)) {
           velocityDrag = {
             button,
             changed: false,
@@ -1420,7 +1434,7 @@ export function createSequencer({
           }
         } else if (track.activeSteps.has(localStep)) {
           const params = track.stepParams[localStep];
-          const velocity = track.id === 1 ? normalizeVelocity(params.velocity) : 1;
+          const velocity = track.id === 1 || track.id === 3 ? normalizeVelocity(params.velocity) : 1;
           audio.trigger(track.buffer, track.level * velocity, {
             delay: scheduleLead + swingDelay,
             timeHumanize: track.id > 3,

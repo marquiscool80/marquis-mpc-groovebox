@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=pcmlibrary1";
-import { createBassModule } from "./modules/bass-module.js?v=pcmlibrary1";
-import { createKitStorage } from "./modules/kit-storage.js?v=pcmlibrary1";
-import { createMixModule } from "./modules/mix-module.js?v=pcmlibrary1";
-import { createSequencer } from "./modules/sequencer.js?v=pcmlibrary1";
-import { createSynthModule } from "./modules/synth-module.js?v=pcmlibrary1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=clapvel1";
+import { createBassModule } from "./modules/bass-module.js?v=clapvel1";
+import { createKitStorage } from "./modules/kit-storage.js?v=clapvel1";
+import { createMixModule } from "./modules/mix-module.js?v=clapvel1";
+import { createSequencer } from "./modules/sequencer.js?v=clapvel1";
+import { createSynthModule } from "./modules/synth-module.js?v=clapvel1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {

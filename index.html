@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Marquis MPC Groovebox</title>
-    <link rel="stylesheet" href="style.css?v=pcmlibrary1">
+    <link rel="stylesheet" href="style.css?v=clapvel1">
   </head>
   <body>
     <main class="app-shell">
@@ -418,6 +418,40 @@
             <span>Velocity</span>
             <strong class="midi-selected-velocity">--</strong>
           </div>
+          <div class="synth-fx-rack" aria-label="Synth effects">
+            <label>
+              <span>Blackhole</span>
+              <input class="synth-reverb" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>Rev Size</span>
+              <input class="synth-reverb-size" type="range" min="0" max="100" value="55">
+            </label>
+            <label>
+              <span>Tape Dly</span>
+              <input class="synth-delay" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>Tape Speed</span>
+              <input class="synth-tape-speed" type="range" min="0" max="100" value="58">
+            </label>
+            <label>
+              <span>Feedback</span>
+              <input class="synth-delay-feedback" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>ADA Flange</span>
+              <input class="synth-ada-flanger" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>Jet Flange</span>
+              <input class="synth-jet-flanger" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>Juno Chorus</span>
+              <input class="synth-juno-chorus" type="range" min="0" max="100" value="0">
+            </label>
+          </div>
           <div class="midi-editor">
             <div class="midi-keyboard" aria-hidden="true"></div>
             <div class="midi-grid-area">
@@ -464,6 +498,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=pcmlibrary1"></script>
+    <script type="module" src="app.js?v=clapvel1"></script>
   </body>
 </html>

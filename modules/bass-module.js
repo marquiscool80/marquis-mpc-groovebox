@@ -825,14 +825,15 @@ export function createBassModule({
   }
 
   function triggerStep(globalStep, options = {}) {
-    if (globalStep === 0 && state.step !== 0) {
+    const localStep = globalStep % STEP_COUNT;
+    if (localStep === 0 && state.step !== 0) {
       state.loopCount += 1;
       const chainEvery = chainRateSelect?.value === "off" ? 0 : Number(chainRateSelect?.value || 0);
       if (chainEvery && state.loopCount % chainEvery === 0) {
         applyBassChain();
       }
     }
-    state.step = globalStep % STEP_COUNT;
+    state.step = localStep;
     paintCurrentStep();
     const currentStep = state.pattern[state.step];
     const previousStep = state.pattern[(state.step + STEP_COUNT - 1) % STEP_COUNT];
