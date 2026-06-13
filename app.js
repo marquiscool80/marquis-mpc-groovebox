@@ -1,8 +1,23 @@
 import { createAudioEngine } from "./modules/audio-engine.js";
+import { createBassModule } from "./modules/bass-module.js";
 import { createKitStorage } from "./modules/kit-storage.js";
+import { createMixModule } from "./modules/mix-module.js";
 import { createSequencer } from "./modules/sequencer.js";
+import { createSynthModule } from "./modules/synth-module.js";
 
 const audioEngine = createAudioEngine();
+
+const bassModule = createBassModule({
+  root: document.querySelector("#bassModule"),
+  bpmInput: document.querySelector("#bpmInput"),
+  audioContext: audioEngine.context,
+});
+
+const synthModule = createSynthModule({
+  root: document.querySelector("#synthModule"),
+  audioContext: audioEngine.context,
+  bpmInput: document.querySelector("#bpmInput"),
+});
 
 const sequencer = createSequencer({
   trackList: document.querySelector("#trackList"),
@@ -12,9 +27,19 @@ const sequencer = createSequencer({
   swingSelect: document.querySelector("#swingSelect"),
   densityInput: document.querySelector("#densityInput"),
   autoFillSelect: document.querySelector("#autoFillSelect"),
+  globalSnapshotRoot: document.querySelector("#globalDrumSnapshots"),
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),
   audioEngine,
+  onStep: (step, options) => {
+    bassModule.triggerStep(step, options);
+    synthModule.clockStep(step, options);
+  },
+  onPlay: () => synthModule.playSynced(),
+  onStop: () => {
+    bassModule.reset();
+    synthModule.stop();
+  },
 });
 
 const kitStorage = createKitStorage();
@@ -29,7 +54,11 @@ const kitExportButton = document.querySelector("#kitExportButton");
 const kitImportButton = document.querySelector("#kitImportButton");
 const kitImportInput = document.querySelector("#kitImportInput");
 const kitStatus = document.querySelector("#kitStatus");
+const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
+const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
+
+const mixModule = createMixModule({ root: document.querySelector("#mixModule") });
 
 function setKitStatus(message) {
   if (kitStatus) kitStatus.textContent = message;
@@ -37,6 +66,17 @@ function setKitStatus(message) {
 
 function updateDensityValue() {
   if (densityInput && densityValue) densityValue.textContent = densityInput.value;
+}
+
+function showAppPage(pageId) {
+  appPages.forEach((page) => {
+    const active = page.id === pageId;
+    page.hidden = !active;
+    page.classList.toggle("is-active", active);
+  });
+  moduleNavButtons.forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.targetPage === pageId);
+  });
 }
 
 async function protectBrowserStorage() {
@@ -210,6 +250,12 @@ async function importKitFile(file) {
 densityInput?.addEventListener("input", updateDensityValue);
 updateDensityValue();
 
+moduleNavButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    showAppPage(button.dataset.targetPage);
+  });
+});
+
 kitFolderButton?.addEventListener("click", async () => {
   try {
     await chooseKitDirectory();
@@ -325,6 +371,9 @@ kitLoadButton?.addEventListener("click", async () => {
 });
 
 sequencer.init();
+bassModule.init();
+synthModule.init();
+mixModule.init();
 Promise.all([refreshKitList(), protectBrowserStorage(), restoreKitDirectory()])
   .then(([, persistent]) => {
     if (persistent) {

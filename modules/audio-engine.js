@@ -18,7 +18,9 @@ export function createAudioEngine() {
     const humanize = options.humanize !== false;
     const pitchDrift = humanize ? 2 ** ((Math.random() * 0.24 - 0.12) / 12) : 1;
     const gainDrift = humanize ? 0.94 + Math.random() * 0.12 : 1;
-    const timeDrift = humanize ? (Math.random() * 0.0024 - 0.0012) : 0;
+    const timeDrift = humanize && options.timeHumanize !== false
+      ? (Math.random() * 0.0024 - 0.0012)
+      : 0;
     source.buffer = buffer;
     source.playbackRate.value = Math.max(0.25, Math.min(4, Number(options.playbackRate || 1) * pitchDrift));
     gain.gain.value = Math.max(0, Math.min(1, level * gainDrift));
@@ -119,6 +121,7 @@ export function createAudioEngine() {
 
   return {
     bufferInfo,
+    context,
     decodeFile,
     deserializeBuffer,
     generateDrum: synth.generate,

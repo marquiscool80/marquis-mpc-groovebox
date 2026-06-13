@@ -4,6 +4,7 @@ import { STEP_COUNT, TRACKS } from "./tracks.js";
 const VISIBLE_STEPS = 16;
 const STEP_LENGTH_OPTIONS = [8, 12, 16, 24, 32, 48, 64];
 const TRACK_SNAPSHOT_STORAGE_KEY = "marquis-mpc-track-snapshots";
+const GLOBAL_DRUM_SNAPSHOT_STORAGE_KEY = "marquis-mpc-global-drum-snapshots";
 const TRIPLETS_PER_BEAT = 3;
 const NORMAL_STEPS_PER_BEAT = 4;
 
@@ -33,12 +34,34 @@ function writeStoredTrackSnapshots(tracks) {
   }
 }
 
+function readStoredGlobalDrumSnapshots() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(GLOBAL_DRUM_SNAPSHOT_STORAGE_KEY) || "[]");
+    return Array.isArray(stored) ? normalizeSnapshotSlots(stored) : normalizeSnapshotSlots([]);
+  } catch (error) {
+    console.warn("Could not read global drum snapshots.", error);
+    return normalizeSnapshotSlots([]);
+  }
+}
+
+function writeStoredGlobalDrumSnapshots(slots) {
+  try {
+    localStorage.setItem(GLOBAL_DRUM_SNAPSHOT_STORAGE_KEY, JSON.stringify(normalizeSnapshotSlots(slots)));
+  } catch (error) {
+    console.warn("Could not store global drum snapshots.", error);
+  }
+}
+
 function defaultPattern(trackId) {
   const active = new Set();
-  if (trackId === 1) [0, 16, 32, 48].forEach((step) => active.add(step));
-  if (trackId === 2) [16, 48].forEach((step) => active.add(step));
+  if (trackId === 1) active.add(0);
+  if (trackId === 2) active.add(4);
   if (trackId === 4) Array.from({ length: STEP_COUNT / 4 }, (_, index) => index * 4).forEach((step) => active.add(step));
   return active;
+}
+
+function defaultStepLength(trackId) {
+  return trackId === 1 || trackId === 2 ? 8 : STEP_COUNT;
 }
 
 function stepMs(bpm) {
@@ -52,7 +75,14 @@ function swingDelaySeconds(step, stepSeconds, swingValue) {
 }
 
 function emptyStepParams() {
-  return Array.from({ length: STEP_COUNT }, () => ({ ratchet: 1, ratchetMode: "even", pitch: 0 }));
+  return Array.from({ length: STEP_COUNT }, () => ({
+    ratchet: 1,
+    ratchetMode: "even",
+    pitch: 0,
+    flam: false,
+    velocity: 1,
+    snareRoll: 1,
+  }));
 }
 
 function addSteps(activeSteps, steps, probability = 1) {
@@ -75,6 +105,19 @@ function densityProbability(baseProbability, density, floor = 0) {
 
 function densityAmount(density) {
   return Math.max(0, Math.min(100, Number(density || 60))) / 100;
+}
+
+function randomBetween(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function choose(options) {
+  return options[Math.floor(Math.random() * options.length)];
+}
+
+function humanFillVelocity(index, total, low = 0.66, high = 1.08) {
+  const ramp = total <= 1 ? 1 : index / (total - 1);
+  return Math.max(0.25, Math.min(1.25, low + ramp * (high - low) + randomBetween(-0.07, 0.06)));
 }
 
 function generatedSequence(trackId, density = 60) {
@@ -142,21 +185,40 @@ function generatedFill(trackId, density = 60, fillStart = 48) {
 
   if (trackId === 1) {
     addSteps(activeSteps, steps(0, 8), 1);
-    addSteps(activeSteps, steps(10, 14), densityProbability(0.62, density, 0.12));
-    addSteps(activeSteps, steps(3, 6, 12), densityProbability(0.34, density));
+    addSteps(activeSteps, choose([[10, 14], [7, 12, 14], [11, 15]]).map((offset) => fillStart + offset), densityProbability(0.62, density, 0.12));
+    addSteps(activeSteps, steps(3, 6, 12), densityProbability(0.28, density));
+    activeSteps.forEach((step) => {
+      const offset = step - fillStart;
+      stepParams[step].velocity = offset === 0 ? 1.14 : offset === 8 ? 0.98 : randomBetween(0.72, 1.04);
+      if ([14, 15].includes(offset) && Math.random() < densityProbability(0.36, density)) {
+        stepParams[step].pitch = -1;
+      }
+    });
   } else if (trackId === 2) {
-    addSteps(activeSteps, steps(0, 8, 12), densityProbability(0.82, density, 0.32));
-    addSteps(activeSteps, steps(10, 13, 15), densityProbability(0.68, density));
+    const rollOffsets = amount > 0.74
+      ? choose([[0, 4, 8, 10, 12, 13, 14, 15], [0, 6, 8, 11, 12, 14, 15], [0, 8, 9, 11, 13, 14, 15]])
+      : choose([[0, 8, 10, 12, 14, 15], [0, 7, 11, 14, 15], [0, 8, 12, 15]]);
+    rollOffsets.forEach((offset, index) => {
+      if (Math.random() > densityProbability(index > 3 ? 0.86 : 0.72, density, 0.22)) return;
+      const step = fillStart + offset;
+      if (step < 0 || step >= STEP_COUNT) return;
+      activeSteps.add(step);
+      stepParams[step].velocity = humanFillVelocity(index, rollOffsets.length, 0.52, 1.18);
+      stepParams[step].snareRoll = offset >= 14 ? choose([3, 4, 5]) : offset >= 10 ? choose([2, 3]) : 1;
+      stepParams[step].flam = offset === 15 || (offset >= 12 && Math.random() < densityProbability(0.3, density));
+      stepParams[step].pitch = offset >= 13 ? choose([0, 1, 1, 2]) : choose([-1, 0, 0, 1]);
+    });
   } else if (trackId === 3) {
-    addSteps(activeSteps, steps(7, 11, 15), densityProbability(0.76, density, 0.18));
+    addSteps(activeSteps, choose([[7, 11, 15], [6, 10, 14, 15], [3, 8, 12, 15]]).map((offset) => fillStart + offset), densityProbability(0.76, density, 0.18));
   } else if (trackId === 4) {
     addSteps(activeSteps, steps(0, 2, 4, 6, 8, 10, 12, 14), densityProbability(0.95, density, 0.5));
-    steps(11, 13, 15).forEach((step, index) => {
+    choose([[11, 13, 15], [10, 12, 14, 15], [9, 11, 13, 14, 15]]).map((offset) => fillStart + offset).forEach((step, index) => {
       if (Math.random() < densityProbability(0.78, density)) {
         activeSteps.add(step);
-        stepParams[step].ratchet = amount > 0.78 ? 5 : 3;
-        stepParams[step].ratchetMode = index % 2 === 0 ? "pitch-up" : "triple";
-        stepParams[step].pitch = index % 2 === 0 ? 4 : -2;
+        stepParams[step].velocity = humanFillVelocity(index, 4, 0.62, 1.05);
+        stepParams[step].ratchet = amount > 0.78 ? choose([4, 5, 6]) : choose([2, 3, 4]);
+        stepParams[step].ratchetMode = choose(["triple", "pitch-up", "pitch-down"]);
+        stepParams[step].pitch = stepParams[step].ratchetMode === "pitch-up" ? choose([3, 4, 5]) : stepParams[step].ratchetMode === "pitch-down" ? choose([-4, -3, -2]) : choose([-1, 0, 1]);
       }
     });
   } else if (trackId === 5) {
@@ -170,9 +232,12 @@ function generatedFill(trackId, density = 60, fillStart = 48) {
   }
 
   if (trackId !== 4) {
-    activeSteps.forEach((step) => {
+    [...activeSteps].forEach((step, index) => {
+      if (!stepParams[step].velocity || stepParams[step].velocity === 1) {
+        stepParams[step].velocity = humanFillVelocity(index, activeSteps.size, 0.7, 1.06);
+      }
       if (Math.random() < densityProbability(0.22, density)) {
-        stepParams[step].pitch = Math.random() < 0.5 ? -2 : 2;
+        stepParams[step].pitch = choose([-2, -1, 1, 2]);
       }
     });
   }
@@ -247,6 +312,34 @@ function ratchetPitchOffset(hit, ratchet, mode) {
   return 0;
 }
 
+function normalizeFlam(value) {
+  return value === true || value === "true" || value === 1;
+}
+
+function normalizeVelocity(value) {
+  const velocity = Number(value ?? 1);
+  return Math.max(0.25, Math.min(1.25, Number.isFinite(velocity) ? velocity : 1));
+}
+
+function normalizeSnareRoll(value) {
+  const roll = Number(value || 1);
+  return Math.max(1, Math.min(6, Number.isFinite(roll) ? Math.round(roll) : 1));
+}
+
+function snareRollDelaySeconds(hit, roll, stepSeconds) {
+  return (stepSeconds / roll) * hit;
+}
+
+function snareRollVelocity(hit, roll, velocity) {
+  if (roll <= 1) return normalizeVelocity(velocity);
+  const ramp = hit / (roll - 1);
+  return normalizeVelocity(velocity) * (0.58 + ramp * 0.42);
+}
+
+function flamDelaySeconds(stepSeconds) {
+  return Math.min(0.052, Math.max(0.024, stepSeconds * 0.46));
+}
+
 function nearestStep(step, candidates) {
   return candidates.reduce((best, candidate) => (
     Math.abs(candidate - step) < Math.abs(best - step) ? candidate : best
@@ -289,7 +382,22 @@ function fillStartForTrack(track) {
   return Math.max(0, Math.min(STEP_COUNT - 1, Number(track.stepLength || STEP_COUNT)) - 16);
 }
 
-export function createSequencer({ trackList, playButton, stopButton, bpmInput, swingSelect, densityInput, autoFillSelect, stepPageButtons, rulerSteps, audioEngine }) {
+export function createSequencer({
+  trackList,
+  playButton,
+  stopButton,
+  bpmInput,
+  swingSelect,
+  densityInput,
+  autoFillSelect,
+  globalSnapshotRoot,
+  stepPageButtons,
+  rulerSteps,
+  audioEngine,
+  onStep,
+  onPlay,
+  onStop,
+}) {
   const audio = audioEngine;
   const storedTrackSnapshots = readStoredTrackSnapshots();
   const state = {
@@ -301,7 +409,7 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
       muted: false,
       solo: false,
       quantize: "sixteenth",
-      stepLength: STEP_COUNT,
+      stepLength: defaultStepLength(track.id),
       stepParams: emptyStepParams(),
       activeSteps: defaultPattern(track.id),
       tripletSteps: new Set(),
@@ -312,6 +420,7 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
     step: 0,
     loopCount: 0,
     visiblePage: 0,
+    globalSnapshots: readStoredGlobalDrumSnapshots(),
     timer: null,
     playing: false,
   };
@@ -369,11 +478,90 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
     track.activeSteps = new Set(snapshot.activeSteps || []);
     track.tripletSteps = new Set(snapshot.tripletSteps || []);
     track.fillSteps = new Set(snapshot.fillSteps || []);
+    track.fillStepBackups = new Map();
     track.stepParams = Array.from({ length: STEP_COUNT }, (_, index) => ({
       ratchet: normalizeRatchet(snapshot.stepParams?.[index]?.ratchet),
       ratchetMode: normalizeRatchetMode(snapshot.stepParams?.[index]?.ratchetMode),
       pitch: normalizePitch(snapshot.stepParams?.[index]?.pitch),
+      flam: normalizeFlam(snapshot.stepParams?.[index]?.flam),
+      velocity: normalizeVelocity(snapshot.stepParams?.[index]?.velocity),
+      snareRoll: normalizeSnareRoll(snapshot.stepParams?.[index]?.snareRoll),
     }));
+  }
+
+  function createGlobalDrumSnapshot() {
+    return {
+      savedAt: new Date().toISOString(),
+      tracks: state.tracks.map((track) => ({
+        id: track.id,
+        level: track.level,
+        muted: track.muted,
+        solo: track.solo,
+        quantize: track.quantize,
+        stepLength: track.stepLength,
+        activeSteps: [...track.activeSteps],
+        tripletSteps: [...track.tripletSteps],
+        fillSteps: [...track.fillSteps],
+        stepParams: track.stepParams.map((params) => ({ ...params })),
+      })),
+    };
+  }
+
+  function applyGlobalDrumSnapshot(snapshot) {
+    if (!snapshot?.tracks?.length) return;
+    snapshot.tracks.forEach((savedTrack) => {
+      const track = state.tracks.find((item) => item.id === savedTrack.id);
+      if (!track) return;
+      track.level = Number.isFinite(savedTrack.level) ? savedTrack.level : track.level;
+      track.muted = Boolean(savedTrack.muted);
+      track.solo = Boolean(savedTrack.solo);
+      track.quantize = savedTrack.quantize || "sixteenth";
+      track.stepLength = Number(savedTrack.stepLength || STEP_COUNT);
+      track.activeSteps = new Set(savedTrack.activeSteps || []);
+      track.tripletSteps = new Set(savedTrack.tripletSteps || []);
+      track.fillSteps = new Set(savedTrack.fillSteps || []);
+      track.fillStepBackups = new Map();
+      track.stepParams = Array.from({ length: STEP_COUNT }, (_, index) => ({
+        ratchet: normalizeRatchet(savedTrack.stepParams?.[index]?.ratchet),
+        ratchetMode: normalizeRatchetMode(savedTrack.stepParams?.[index]?.ratchetMode),
+        pitch: normalizePitch(savedTrack.stepParams?.[index]?.pitch),
+        flam: normalizeFlam(savedTrack.stepParams?.[index]?.flam),
+        velocity: normalizeVelocity(savedTrack.stepParams?.[index]?.velocity),
+        snareRoll: normalizeSnareRoll(savedTrack.stepParams?.[index]?.snareRoll),
+      }));
+    });
+    render();
+    paintPlayhead();
+  }
+
+  function renderGlobalSnapshots() {
+    if (!globalSnapshotRoot) return;
+    globalSnapshotRoot.innerHTML = "";
+    state.globalSnapshots.forEach((snapshot, slotIndex) => {
+      const button = document.createElement("button");
+      button.className = `global-snapshot-slot${snapshot ? " is-saved" : ""}`;
+      button.type = "button";
+      button.textContent = String(slotIndex + 1);
+      button.title = snapshot
+        ? `Load global drum snapshot ${slotIndex + 1}. Shift-click overwrites. Alt-click clears.`
+        : `Save global drum snapshot ${slotIndex + 1}`;
+      button.addEventListener("click", (event) => {
+        if (event.altKey) {
+          state.globalSnapshots[slotIndex] = null;
+          writeStoredGlobalDrumSnapshots(state.globalSnapshots);
+          renderGlobalSnapshots();
+          return;
+        }
+        if (!state.globalSnapshots[slotIndex] || event.shiftKey) {
+          state.globalSnapshots[slotIndex] = createGlobalDrumSnapshot();
+          writeStoredGlobalDrumSnapshots(state.globalSnapshots);
+          renderGlobalSnapshots();
+          return;
+        }
+        applyGlobalDrumSnapshot(state.globalSnapshots[slotIndex]);
+      });
+      globalSnapshotRoot.appendChild(button);
+    });
   }
 
   function render() {
@@ -391,6 +579,7 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
       const head = document.createElement("div");
       head.className = "track-head";
       const hatHint = track.id === 4 ? "<em>Drag=pitch / Alt-drag=ratchet / Shift+Alt=mode</em>" : "";
+      const snareHint = track.id === 2 ? "<em>Shift-click=flam</em>" : "";
       head.innerHTML = `
         <span class="track-number">${String(track.id).padStart(2, "0")}</span>
         <button class="track-audition" type="button" aria-label="${track.name} sample spielen">▶</button>
@@ -398,6 +587,7 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
           <strong>${track.name}</strong>
           <small>${track.pad}</small>
           ${hatHint}
+          ${snareHint}
         </div>
       `;
 
@@ -453,6 +643,10 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
           button.dataset.ratchetLabel = ratchetLabel(track.stepParams[index]);
           button.dataset.pitch = String(normalizePitch(track.stepParams[index]?.pitch));
           button.dataset.pitchLabel = pitchLabel(track.stepParams[index]?.pitch);
+        }
+        if (track.id === 2) {
+          button.dataset.flam = String(normalizeFlam(track.stepParams[index]?.flam));
+          button.dataset.snareRoll = String(normalizeSnareRoll(track.stepParams[index]?.snareRoll));
         }
         steps.appendChild(button);
       }
@@ -592,6 +786,18 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
         const rawStep = Number(button.dataset.step);
         const step = quantizedStep(rawStep, track.quantize, track.stepLength);
         if (step >= track.stepLength) return;
+        if (track.id === 2 && event.shiftKey) {
+          const params = track.stepParams[step];
+          params.flam = !normalizeFlam(params.flam);
+          track.activeSteps.add(step);
+          const targetButton = document.querySelector(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`);
+          if (targetButton) {
+            targetButton.dataset.flam = String(params.flam);
+          }
+          setStepState(track, targetButton || button, step, true);
+          paintState = null;
+          return;
+        }
         if (track.id === 4 && event.altKey) {
           ratchetDrag = {
             button,
@@ -824,8 +1030,41 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
             playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
           });
         }
+      } else if (track.activeSteps.has(localStep) && track.id === 2) {
+        const params = track.stepParams[localStep];
+        const roll = normalizeSnareRoll(params.snareRoll);
+        const velocity = normalizeVelocity(params.velocity);
+        if (roll > 1) {
+          for (let hit = 0; hit < roll; hit += 1) {
+            audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity), {
+              delay: swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
+              playbackRate: 2 ** (((hit / Math.max(1, roll - 1)) * 0.9 - 0.35) / 12),
+              timeHumanize: false,
+            });
+          }
+        } else if (normalizeFlam(params.flam)) {
+          audio.trigger(track.buffer, track.level * 0.62 * velocity, {
+            delay: swingDelay,
+            playbackRate: 2 ** ((normalizePitch(params.pitch) - 0.7) / 12),
+            timeHumanize: false,
+          });
+          audio.trigger(track.buffer, track.level * velocity, {
+            delay: swingDelay + flamDelaySeconds(currentStepMs / 1000),
+            playbackRate: 2 ** ((normalizePitch(params.pitch) + 0.35) / 12),
+            timeHumanize: false,
+          });
+        } else {
+          audio.trigger(track.buffer, track.level * velocity, {
+            delay: swingDelay,
+            playbackRate: pitchRate(params.pitch),
+            timeHumanize: false,
+          });
+        }
       } else if (track.activeSteps.has(localStep)) {
-        audio.trigger(track.buffer, track.level, { delay: swingDelay });
+        audio.trigger(track.buffer, track.level, {
+          delay: swingDelay,
+          timeHumanize: track.id > 3,
+        });
       }
       if (state.step % NORMAL_STEPS_PER_BEAT === 0) {
         const beatSeconds = (currentStepMs / 1000) * NORMAL_STEPS_PER_BEAT;
@@ -840,6 +1079,11 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
         }
       }
     });
+    onStep?.(state.step, {
+      absoluteStep: state.loopCount * STEP_COUNT + state.step,
+      delay: swingDelay,
+      stepSeconds: currentStepMs / 1000,
+    });
     paintPlayhead();
     state.step = (state.step + 1) % STEP_COUNT;
     if (state.step === 0) state.loopCount += 1;
@@ -851,6 +1095,7 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
     audio.resume();
     state.playing = true;
     playButton.textContent = "Playing";
+    onPlay?.();
     tick();
   }
 
@@ -861,12 +1106,14 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
     state.step = 0;
     state.loopCount = 0;
     playButton.textContent = "Play";
+    onStop?.();
     document.querySelectorAll(".step.is-current").forEach((step) => step.classList.remove("is-current"));
     document.querySelectorAll(".triplet-step.is-current").forEach((step) => step.classList.remove("is-current"));
   }
 
   function init() {
     render();
+    renderGlobalSnapshots();
     autoFillSelect?.addEventListener("change", () => {
       if (autoFillSelect.value === "off") clearAllGeneratedFills();
     });
@@ -937,6 +1184,9 @@ export function createSequencer({ trackList, playButton, stopButton, bpmInput, s
         ratchet: normalizeRatchet(savedTrack.stepParams?.[index]?.ratchet),
         ratchetMode: normalizeRatchetMode(savedTrack.stepParams?.[index]?.ratchetMode),
         pitch: normalizePitch(savedTrack.stepParams?.[index]?.pitch),
+        flam: normalizeFlam(savedTrack.stepParams?.[index]?.flam),
+        velocity: normalizeVelocity(savedTrack.stepParams?.[index]?.velocity),
+        snareRoll: normalizeSnareRoll(savedTrack.stepParams?.[index]?.snareRoll),
       }));
     }));
     writeStoredTrackSnapshots(state.tracks);

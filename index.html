@@ -53,41 +53,329 @@
         </section>
       </header>
 
-      <section class="kit-panel" aria-label="Drumkit storage">
-        <div>
-          <p class="panel-kicker">Drumkit Memory</p>
-          <strong>Aktuelles 8-Spur-Kit lokal speichern</strong>
+      <nav class="module-nav" aria-label="Module navigation">
+        <button class="module-nav-button is-active" type="button" data-target-page="drumsPage">Drums</button>
+        <button class="module-nav-button" type="button" data-target-page="bassPage">Bass</button>
+        <button class="module-nav-button" type="button" data-target-page="synthPage">Synth</button>
+        <button class="module-nav-button" type="button" data-target-page="mixPage">Mix</button>
+      </nav>
+
+      <section id="drumsPage" class="app-page is-active" aria-label="Drum page">
+        <section class="kit-panel" aria-label="Drumkit storage">
+          <div>
+            <p class="panel-kicker">Drumkit Memory</p>
+            <strong>Aktuelles 8-Spur-Kit lokal speichern</strong>
+          </div>
+          <form id="kitSaveForm" class="kit-save-form">
+            <input id="kitNameInput" type="text" autocomplete="off" placeholder="z.B. Dusty 909 Kit">
+            <button type="submit">Kit speichern</button>
+          </form>
+          <label>
+            <span>Saved Kits</span>
+            <select id="kitSelect">
+              <option value="">No saved kits</option>
+            </select>
+          </label>
+          <button id="kitLoadButton" class="kit-load-button" type="button">Kit laden</button>
+          <button id="kitFolderButton" class="kit-folder-button" type="button">Kit Folder</button>
+          <button id="kitExportButton" class="kit-export-button" type="button">Export Kit</button>
+          <button id="kitImportButton" class="kit-import-button" type="button">Import Kit</button>
+          <input id="kitImportInput" class="kit-import-input" type="file" accept=".mc-kit,application/json">
+          <p id="kitStatus" class="kit-status">Noch kein Kit gespeichert.</p>
+        </section>
+
+        <div class="global-snapshot-panel" aria-label="Global drum snapshots">
+          <span>Global Drum Snapshots</span>
+          <div id="globalDrumSnapshots" class="global-snapshot-slots"></div>
         </div>
-        <form id="kitSaveForm" class="kit-save-form">
-          <input id="kitNameInput" type="text" autocomplete="off" placeholder="z.B. Dusty 909 Kit">
-          <button type="submit">Kit speichern</button>
-        </form>
-        <label>
-          <span>Saved Kits</span>
-          <select id="kitSelect">
-            <option value="">No saved kits</option>
-          </select>
-        </label>
-        <button id="kitLoadButton" class="kit-load-button" type="button">Kit laden</button>
-        <button id="kitFolderButton" class="kit-folder-button" type="button">Kit Folder</button>
-        <button id="kitExportButton" class="kit-export-button" type="button">Export Kit</button>
-        <button id="kitImportButton" class="kit-import-button" type="button">Import Kit</button>
-        <input id="kitImportInput" class="kit-import-input" type="file" accept=".mc-kit,application/json">
-        <p id="kitStatus" class="kit-status">Noch kein Kit gespeichert.</p>
+
+        <section class="sequencer-panel" aria-label="Drum sequencer">
+          <div class="sequencer-ruler" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+            <div class="ruler-steps">
+              <span>01</span><span>05</span><span>09</span><span>13</span>
+            </div>
+            <span></span>
+            <span></span>
+          </div>
+          <div id="trackList" class="track-list"></div>
+        </section>
       </section>
 
-      <section class="sequencer-panel" aria-label="Drum sequencer">
-        <div class="sequencer-ruler" aria-hidden="true">
-          <span></span>
-          <span></span>
-          <span></span>
-          <div class="ruler-steps">
-            <span>01</span><span>05</span><span>09</span><span>13</span>
+      <section id="bassPage" class="app-page" aria-label="Bass page" hidden>
+        <article id="bassModule" class="machine-module bass-module">
+          <div class="module-copy">
+            <p class="panel-kicker">Module 01</p>
+            <h2>Bass</h2>
+            <p>Mono bass lane für einfache Acid- und MPC-artige Bassfiguren.</p>
           </div>
-          <span></span>
-          <span></span>
-        </div>
-        <div id="trackList" class="track-list"></div>
+          <div class="bass-controls">
+            <label>
+              <span>Root</span>
+              <select class="bass-root">
+                <option value="36">C</option>
+                <option value="37">C#</option>
+                <option value="38">D</option>
+                <option value="39">D#</option>
+                <option value="40">E</option>
+                <option value="41">F</option>
+                <option value="42">F#</option>
+                <option value="43">G</option>
+                <option value="44">G#</option>
+                <option value="45" selected>A</option>
+                <option value="46">A#</option>
+                <option value="47">B</option>
+              </select>
+            </label>
+            <label>
+              <span>Scale</span>
+              <select class="bass-scale">
+                <option value="minor" selected>Minor</option>
+                <option value="major">Major</option>
+                <option value="dorian">Dorian</option>
+                <option value="phrygian">Phrygian</option>
+                <option value="pentatonic">Pentatonic</option>
+              </select>
+            </label>
+            <label>
+              <span>Oct</span>
+              <select class="bass-octave">
+                <option value="-12">-1</option>
+                <option value="0" selected>0</option>
+                <option value="12">+1</option>
+              </select>
+            </label>
+            <label>
+              <span>Wave</span>
+              <select class="bass-wave">
+                <option value="sawtooth" selected>Saw</option>
+                <option value="square">Square</option>
+                <option value="triangle">Tri</option>
+              </select>
+            </label>
+            <label>
+              <span>Model</span>
+              <select class="bass-model">
+                <option value="ms20" selected>MS20</option>
+                <option value="acid303">Acid 303</option>
+                <option value="minimoog">Mini Moog</option>
+              </select>
+            </label>
+            <label>
+              <span>Level</span>
+              <input class="bass-level" type="range" min="0" max="100" value="62">
+            </label>
+            <label>
+              <span>Sub</span>
+              <input class="bass-sub" type="range" min="0" max="100" value="38">
+            </label>
+            <label>
+              <span>Cutoff</span>
+              <input class="bass-cutoff" type="range" min="0" max="100" value="46">
+            </label>
+            <label>
+              <span>HPF</span>
+              <input class="bass-hpf" type="range" min="0" max="100" value="18">
+            </label>
+            <label>
+              <span>Reso</span>
+              <input class="bass-resonance" type="range" min="0" max="100" value="56">
+            </label>
+            <label>
+              <span>Decay</span>
+              <input class="bass-decay" type="range" min="0" max="100" value="48">
+            </label>
+            <label>
+              <span>Attack</span>
+              <input class="bass-attack" type="range" min="0" max="100" value="0">
+            </label>
+            <label>
+              <span>Drive</span>
+              <input class="bass-drive" type="range" min="0" max="100" value="38">
+            </label>
+            <label>
+              <span>Glide</span>
+              <input class="bass-glide" type="range" min="0" max="100" value="34">
+            </label>
+            <label>
+              <span>LFO Rt</span>
+              <input class="bass-lfo-rate" type="range" min="0" max="100" value="24">
+            </label>
+            <label>
+              <span>LFO Amt</span>
+              <input class="bass-lfo-amount" type="range" min="0" max="100" value="0">
+            </label>
+          </div>
+          <div class="bass-pattern" aria-label="Bass pattern steps"></div>
+          <div class="module-actions">
+            <button class="module-action bass-generate" type="button">Gen Bass</button>
+            <button class="module-action bass-clear" type="button">Clear</button>
+          </div>
+          <div class="bass-chain-panel" aria-label="Bass snapshot chain">
+            <label class="bass-chain-control">
+              <span>Bass Chain</span>
+              <select class="bass-chain-rate">
+                <option value="off" selected>Off</option>
+                <option value="1">Every loop</option>
+                <option value="2">Every 2</option>
+                <option value="4">Every 4</option>
+                <option value="8">Every 8</option>
+              </select>
+            </label>
+            <div class="bass-chain-builder">
+              <div class="bass-chain-sources" aria-label="Bass snapshot sources"></div>
+              <div class="bass-chain-slots" aria-label="Bass chain sequence"></div>
+            </div>
+          </div>
+          <div class="bass-snapshots track-snapshots" aria-label="Bass snapshots"></div>
+        </article>
+      </section>
+
+      <section id="synthPage" class="app-page" aria-label="Synth page" hidden>
+        <article id="synthModule" class="machine-module synth-module">
+          <div class="module-copy">
+            <p class="panel-kicker">Module 02</p>
+            <h2>Synth</h2>
+            <p>MPC-style MIDI editor mit Masterkeyboard-Aufnahme und einfachen GM-Instrumenten.</p>
+          </div>
+          <div class="midi-clip-panel" aria-label="MIDI clip loop settings">
+            <p class="panel-kicker">Clip</p>
+            <dl>
+              <div>
+                <dt>Start</dt>
+                <dd class="midi-clip-start">1 : 1 : 0</dd>
+              </div>
+              <div>
+                <dt>End</dt>
+                <dd class="midi-clip-end">9 : 1 : 0</dd>
+              </div>
+              <div>
+                <dt>Loop Start</dt>
+                <dd class="midi-clip-loop-start">1 : 1 : 0</dd>
+              </div>
+              <div>
+                <dt>Length</dt>
+                <dd class="midi-clip-length">2 : 0 : 0</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="midi-toolbar">
+            <button class="module-action midi-connect" type="button">MIDI In</button>
+            <button class="module-action midi-refresh" type="button">Refresh</button>
+            <button class="module-action midi-transport-button midi-play" type="button" aria-label="Play MIDI">▶ Play</button>
+            <button class="module-action midi-transport-button midi-record" type="button" aria-label="Record MIDI">● Rec</button>
+            <button class="module-action midi-transport-button midi-overdub" type="button" aria-pressed="false">Overdub</button>
+            <button class="module-action midi-clear" type="button">Clear</button>
+            <div class="midi-tools" aria-label="MIDI edit tools">
+              <button class="midi-tool is-active" type="button" data-tool="select">Select</button>
+              <button class="midi-tool" type="button" data-tool="draw">Draw</button>
+              <button class="midi-tool" type="button" data-tool="erase">Erase</button>
+            </div>
+            <label>
+              <span>Bars</span>
+              <input class="midi-bars" type="number" min="1" max="16" value="8">
+            </label>
+            <label>
+              <span>Loop Start</span>
+              <input class="midi-loop-start" type="number" min="1" max="16" value="1">
+            </label>
+            <label>
+              <span>Loop End</span>
+              <input class="midi-loop-end" type="number" min="2" max="17" value="3">
+            </label>
+            <label>
+              <span>Snap</span>
+              <select class="midi-snap">
+                <option value="4">1/4</option>
+                <option value="8">1/8</option>
+                <option value="12">1/8T</option>
+                <option value="16" selected>1/16</option>
+                <option value="24">1/16T</option>
+                <option value="32">1/32</option>
+              </select>
+            </label>
+            <label>
+              <span>Zoom</span>
+              <select class="midi-zoom">
+                <option value="1">1x</option>
+                <option value="1.5" selected>1.5x</option>
+                <option value="2">2x</option>
+                <option value="3">3x</option>
+                <option value="4">4x</option>
+              </select>
+            </label>
+            <label>
+              <span>V Zoom</span>
+              <select class="midi-vzoom">
+                <option value="1" selected>1x</option>
+                <option value="1.4">1.4x</option>
+                <option value="1.8">1.8x</option>
+                <option value="2.4">2.4x</option>
+                <option value="3">3x</option>
+              </select>
+            </label>
+            <label>
+              <span>Input</span>
+              <select class="midi-input-select">
+                <option value="">No MIDI input</option>
+              </select>
+            </label>
+            <label>
+              <span>GM Sound</span>
+              <select class="gm-program">
+                <option value="0">Acoustic Grand Piano</option>
+                <option value="4">Electric Piano</option>
+                <option value="16">Drawbar Organ</option>
+                <option value="24">Nylon Guitar</option>
+                <option value="25">Steel Guitar</option>
+                <option value="33">Finger Bass</option>
+                <option value="38">Synth Bass 1</option>
+                <option value="48">Strings</option>
+                <option value="52">Choir Aahs</option>
+                <option value="80">Square Lead</option>
+                <option value="81">Saw Lead</option>
+                <option value="88">New Age Pad</option>
+              </select>
+            </label>
+          </div>
+          <div class="midi-inspector">
+            <span>Selected</span>
+            <strong class="midi-selected-note">None</strong>
+            <span>Start</span>
+            <strong class="midi-selected-start">--</strong>
+            <span>Length</span>
+            <strong class="midi-selected-length">--</strong>
+            <span>Velocity</span>
+            <strong class="midi-selected-velocity">--</strong>
+          </div>
+          <div class="midi-editor">
+            <div class="midi-keyboard" aria-hidden="true"></div>
+            <div class="midi-grid-area">
+              <div class="midi-ruler" aria-hidden="true"></div>
+              <div class="piano-roll" aria-label="Recorded MIDI notes"></div>
+              <div class="velocity-lane" aria-label="MIDI velocity lane"></div>
+            </div>
+          </div>
+          <div class="midi-status">MIDI not connected.</div>
+          <div class="midi-notes-list" aria-label="Recorded MIDI events"></div>
+          <div class="module-actions">
+            <button class="module-action midi-generate" type="button">Gen MIDI</button>
+            <button class="module-action midi-quantize" type="button">Quantize</button>
+          </div>
+        </article>
+      </section>
+
+      <section id="mixPage" class="app-page" aria-label="Mix page" hidden>
+        <article id="mixModule" class="machine-module mix-module">
+          <div>
+            <p class="panel-kicker">Module 03</p>
+            <h2>Mix</h2>
+            <p>Mixer-Sektion vorbereitet für Levels, Sends, Drive und Performance-Mutes.</p>
+          </div>
+          <button class="module-action" type="button">Arm Mix</button>
+        </article>
       </section>
     </main>
 
