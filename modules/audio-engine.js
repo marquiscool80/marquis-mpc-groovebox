@@ -1,0 +1,129 @@
+import { createDrumSynth } from "./drum-synth.js";
+
+export function createAudioEngine() {
+  const context = new AudioContext();
+  const synth = createDrumSynth(context);
+
+  async function decodeFile(file) {
+    const data = await file.arrayBuffer();
+    return context.decodeAudioData(data);
+  }
+
+  function trigger(buffer, level = 0.8, options = {}) {
+    if (!buffer) return;
+    if (context.state === "suspended") context.resume();
+
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    const humanize = options.humanize !== false;
+    const pitchDrift = humanize ? 2 ** ((Math.random() * 0.24 - 0.12) / 12) : 1;
+    const gainDrift = humanize ? 0.94 + Math.random() * 0.12 : 1;
+    const timeDrift = humanize ? (Math.random() * 0.0024 - 0.0012) : 0;
+    source.buffer = buffer;
+    source.playbackRate.value = Math.max(0.25, Math.min(4, Number(options.playbackRate || 1) * pitchDrift));
+    gain.gain.value = Math.max(0, Math.min(1, level * gainDrift));
+    source.connect(gain);
+    gain.connect(context.destination);
+    source.start(context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift));
+  }
+
+  async function serializeBuffer(buffer) {
+    if (!buffer) return null;
+    return {
+      format: "wav16",
+      data: audioBufferToWav16(buffer),
+    };
+  }
+
+  async function deserializeBuffer(serialized) {
+    if (!serialized) return null;
+    if (serialized.format === "wav16" && serialized.data) {
+      return context.decodeAudioData(serialized.data.slice(0));
+    }
+    // Backward compatibility for early locally saved kits.
+    if (serialized.channels) {
+      const buffer = context.createBuffer(
+        serialized.numberOfChannels,
+        serialized.length,
+        serialized.sampleRate,
+      );
+      serialized.channels.forEach((channel, index) => {
+        buffer.copyToChannel(channel, index);
+      });
+      return buffer;
+    }
+    return null;
+  }
+
+  function audioBufferToWav16(buffer) {
+    const channelCount = Math.min(2, buffer.numberOfChannels);
+    const bytesPerSample = 2;
+    const blockAlign = channelCount * bytesPerSample;
+    const byteRate = buffer.sampleRate * blockAlign;
+    const dataSize = buffer.length * blockAlign;
+    const output = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(output);
+    let offset = 0;
+
+    function writeString(value) {
+      for (let index = 0; index < value.length; index += 1) {
+        view.setUint8(offset, value.charCodeAt(index));
+        offset += 1;
+      }
+    }
+
+    writeString("RIFF");
+    view.setUint32(offset, 36 + dataSize, true);
+    offset += 4;
+    writeString("WAVE");
+    writeString("fmt ");
+    view.setUint32(offset, 16, true);
+    offset += 4;
+    view.setUint16(offset, 1, true);
+    offset += 2;
+    view.setUint16(offset, channelCount, true);
+    offset += 2;
+    view.setUint32(offset, buffer.sampleRate, true);
+    offset += 4;
+    view.setUint32(offset, byteRate, true);
+    offset += 4;
+    view.setUint16(offset, blockAlign, true);
+    offset += 2;
+    view.setUint16(offset, 16, true);
+    offset += 2;
+    writeString("data");
+    view.setUint32(offset, dataSize, true);
+    offset += 4;
+
+    const channels = Array.from({ length: channelCount }, (_, index) => buffer.getChannelData(index));
+    for (let frame = 0; frame < buffer.length; frame += 1) {
+      for (let channel = 0; channel < channelCount; channel += 1) {
+        const sample = Math.max(-1, Math.min(1, channels[channel][frame]));
+        view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+        offset += 2;
+      }
+    }
+
+    return output;
+  }
+
+  function bufferInfo(buffer) {
+    if (!buffer) return null;
+    return {
+      sampleRate: buffer.sampleRate,
+      length: buffer.length,
+      numberOfChannels: buffer.numberOfChannels,
+      duration: buffer.duration,
+    };
+  }
+
+  return {
+    bufferInfo,
+    decodeFile,
+    deserializeBuffer,
+    generateDrum: synth.generate,
+    serializeBuffer,
+    trigger,
+    resume: () => context.resume(),
+  };
+}

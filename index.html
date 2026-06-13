@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Marquis MPC Groovebox</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="machine-header">
+        <div>
+          <p class="eyebrow">64 Step Drum Sequencer</p>
+          <h1>Marquis MPC Groovebox</h1>
+        </div>
+        <section class="transport" aria-label="Transport">
+          <label class="bpm-control">
+            <span>BPM</span>
+            <input id="bpmInput" type="number" min="40" max="220" value="120">
+          </label>
+          <label class="swing-control">
+            <span>Swing</span>
+            <select id="swingSelect">
+              <option value="50">Off</option>
+              <option value="54">Light</option>
+              <option value="58" selected>MPC</option>
+              <option value="62">Deep</option>
+              <option value="66">Shuffle</option>
+            </select>
+          </label>
+          <label class="density-control">
+            <span>Density <output id="densityValue">60</output></span>
+            <input id="densityInput" type="range" min="0" max="100" value="60" title="Controls Generate Seq: lower values create fewer optional hits, higher values add more ghost hits, ratchets and fills.">
+            <small>Generate Seq amount</small>
+          </label>
+          <label class="autofill-control">
+            <span>Auto Fill</span>
+            <select id="autoFillSelect">
+              <option value="off" selected>Off</option>
+              <option value="1">Every loop</option>
+              <option value="2">Every 2</option>
+              <option value="4">Every 4</option>
+            </select>
+          </label>
+          <button id="stopButton" class="transport-button stop" type="button">Stop</button>
+          <button id="playButton" class="transport-button play" type="button">Play</button>
+          <div class="page-switch" aria-label="Step page">
+            <button class="page-button is-active" type="button" data-page="0">1-16</button>
+            <button class="page-button" type="button" data-page="1">17-32</button>
+            <button class="page-button" type="button" data-page="2">33-48</button>
+            <button class="page-button" type="button" data-page="3">49-64</button>
+          </div>
+        </section>
+      </header>
+
+      <section class="kit-panel" aria-label="Drumkit storage">
+        <div>
+          <p class="panel-kicker">Drumkit Memory</p>
+          <strong>Aktuelles 8-Spur-Kit lokal speichern</strong>
+        </div>
+        <form id="kitSaveForm" class="kit-save-form">
+          <input id="kitNameInput" type="text" autocomplete="off" placeholder="z.B. Dusty 909 Kit">
+          <button type="submit">Kit speichern</button>
+        </form>
+        <label>
+          <span>Saved Kits</span>
+          <select id="kitSelect">
+            <option value="">No saved kits</option>
+          </select>
+        </label>
+        <button id="kitLoadButton" class="kit-load-button" type="button">Kit laden</button>
+        <button id="kitFolderButton" class="kit-folder-button" type="button">Kit Folder</button>
+        <button id="kitExportButton" class="kit-export-button" type="button">Export Kit</button>
+        <button id="kitImportButton" class="kit-import-button" type="button">Import Kit</button>
+        <input id="kitImportInput" class="kit-import-input" type="file" accept=".mc-kit,application/json">
+        <p id="kitStatus" class="kit-status">Noch kein Kit gespeichert.</p>
+      </section>
+
+      <section class="sequencer-panel" aria-label="Drum sequencer">
+        <div class="sequencer-ruler" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+          <div class="ruler-steps">
+            <span>01</span><span>05</span><span>09</span><span>13</span>
+          </div>
+          <span></span>
+          <span></span>
+        </div>
+        <div id="trackList" class="track-list"></div>
+      </section>
+    </main>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
