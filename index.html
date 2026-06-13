@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Marquis MPC Groovebox</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=pcmlibrary1">
   </head>
   <body>
     <main class="app-shell">
@@ -44,6 +44,8 @@
           </label>
           <button id="stopButton" class="transport-button stop" type="button">Stop</button>
           <button id="playButton" class="transport-button play" type="button">Play</button>
+          <button id="muteResetButton" class="transport-button reset mute-reset" type="button">Mute Clear</button>
+          <button id="soloResetButton" class="transport-button reset solo-reset" type="button">Solo Clear</button>
           <div class="page-switch" aria-label="Step page">
             <button class="page-button is-active" type="button" data-page="0">1-16</button>
             <button class="page-button" type="button" data-page="1">17-32</button>
@@ -158,9 +160,9 @@
             <label>
               <span>Model</span>
               <select class="bass-model">
-                <option value="ms20" selected>MS20</option>
+                <option value="minimoog" selected>Mini Moog</option>
                 <option value="acid303">Acid 303</option>
-                <option value="minimoog">Mini Moog</option>
+                <option value="ms20">MS20 Dirty</option>
               </select>
             </label>
             <label>
@@ -215,6 +217,13 @@
               <button class="module-toggle solo-toggle bass-solo" type="button" aria-pressed="false" title="Solo bass">S</button>
             </div>
             <button class="module-action bass-generate" type="button">Gen Bass</button>
+            <label class="module-inline-control bass-generate-mode">
+              <span>Gen Mode</span>
+              <select class="bass-gen-mode">
+                <option value="normal" selected>Line</option>
+                <option value="root">Root Rhythm</option>
+              </select>
+            </label>
             <button class="module-action bass-cutoff-draw" type="button" aria-pressed="false">Cutoff Draw</button>
             <button class="module-action bass-clear" type="button">Clear</button>
           </div>
@@ -345,22 +354,20 @@
                 <option value="80">Square Lead</option>
                 <option value="81">Saw Lead</option>
                 <option value="88">New Age Pad</option>
-                <option value="90">PCM Piano Stack</option>
-                <option value="91">PCM Bell</option>
-                <option value="92">PCM Choir Pad</option>
-                <option value="93">PCM Pick Bass</option>
-                <option value="94">PCM Orch Hit</option>
-                <option value="95">VSCO Cello Ens</option>
-                <option value="96">VSCO Violin</option>
-                <option value="97">VSCO Flute</option>
-                <option value="98">VSCO Mallets</option>
-                <option value="99">VSCO Low Brass</option>
-                <option value="100">VSCO Timpani</option>
-                <option value="101">Iowa Piano MF</option>
-                <option value="102">AKWF Analog</option>
-                <option value="103">AKWF Bright</option>
-                <option value="104">AKWF Hollow</option>
-                <option value="105">AKWF Digital</option>
+                <option value="90">VSCO Upright Piano</option>
+                <option value="91">VSCO Harp</option>
+                <option value="92">VSCO String Ensemble</option>
+                <option value="93">VSCO Violin</option>
+                <option value="94">VSCO Cello & Bass</option>
+                <option value="95">VSCO Flute</option>
+                <option value="96">VSCO Oboe</option>
+                <option value="97">VSCO Clarinet</option>
+                <option value="98">VSCO Bassoon</option>
+                <option value="99">VSCO Brass</option>
+                <option value="100">VSCO Trumpet</option>
+                <option value="101">VSCO Horn</option>
+                <option value="102">VSCO Mallets</option>
+                <option value="103">VSCO Timpani</option>
               </select>
             </label>
             <label>
@@ -391,8 +398,15 @@
               <span>User PCM</span>
               <input class="user-pcm-input" type="file" accept="audio/*">
               <strong class="user-pcm-name">Drop WAV/AIFF</strong>
-              <small>Root note: C4</small>
+              <small>Root note: C4 · saved locally</small>
             </label>
+            <label class="user-pcm-library">
+              <span>PCM Library</span>
+              <select class="user-pcm-select">
+                <option value="">No saved PCM</option>
+              </select>
+            </label>
+            <button class="module-action user-pcm-delete" type="button">Delete PCM</button>
           </div>
           <div class="midi-inspector">
             <span>Selected</span>
@@ -425,9 +439,11 @@
               <select class="midi-generate-octave">
                 <option value="2">+2</option>
                 <option value="1">+1</option>
-                <option value="0" selected>0</option>
-                <option value="-1">-1</option>
+                <option value="0">0</option>
+                <option value="-1" selected>-1</option>
                 <option value="-2">-2</option>
+                <option value="-3">-3</option>
+                <option value="-4">-4</option>
               </select>
             </label>
             <button class="module-action midi-quantize" type="button">Quantize</button>
@@ -448,6 +464,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js"></script>
+    <script type="module" src="app.js?v=pcmlibrary1"></script>
   </body>
 </html>

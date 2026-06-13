@@ -87,13 +87,13 @@ function makeModelFilter(model) {
 
   return (input, { cutoffHz, hpfHz, resonance, sampleRate }) => {
     if (model === "acid303") {
-      const acidResonance = resonance * 1.15;
-      const driven = Math.tanh((input - feedback * acidResonance * 0.82) * 1.9);
-      const a = lp1(driven, cutoffHz * 1.22, sampleRate);
-      const b = lp2(a, cutoffHz * 0.94, sampleRate);
-      const c = lp3(b, cutoffHz * 0.82, sampleRate);
+      const acidResonance = resonance * 0.92;
+      const driven = Math.tanh((input - feedback * acidResonance * 0.68) * 1.34);
+      const a = lp1(driven, cutoffHz * 1.08, sampleRate);
+      const b = lp2(a, cutoffHz * 0.96, sampleRate);
+      const c = lp3(b, cutoffHz * 0.9, sampleRate);
       feedback = c;
-      return Math.tanh((c + (a - c) * 0.34) * 1.45);
+      return Math.tanh((c + (a - c) * 0.22) * 1.14);
     }
 
     if (model === "minimoog") {
@@ -107,13 +107,13 @@ function makeModelFilter(model) {
       return Math.tanh((d + c * 0.08) * 1.08);
     }
 
-    const hp = hp2(hp1(input, hpfHz, sampleRate), hpfHz * 0.72, sampleRate);
-    const msResonance = resonance * 1.28;
-    const driven = Math.tanh((hp - feedback * msResonance * 1.22) * 1.55);
-    const a = lp1(driven, cutoffHz * 1.15, sampleRate);
-    const b = lp2(a, cutoffHz * 0.86, sampleRate);
+    const hp = hp2(hp1(input, hpfHz * 0.62, sampleRate), hpfHz * 0.48, sampleRate);
+    const msResonance = resonance * 0.82;
+    const driven = Math.tanh((hp - feedback * msResonance * 0.88) * 1.18);
+    const a = lp1(driven, cutoffHz * 0.98, sampleRate);
+    const b = lp2(a, cutoffHz * 0.78, sampleRate);
     feedback = b;
-    return Math.tanh((b + hp * 0.18) * 1.32);
+    return Math.tanh((b + hp * 0.1) * 1.08);
   };
 }
 
@@ -143,7 +143,7 @@ function bassDegreeForStep(index, scaleName) {
   return choose([0, 0, thirdDegree, fifthDegree]);
 }
 
-function generatedPattern(scaleName = "minor") {
+function generatedPattern(scaleName = "minor", mode = "normal") {
   const pattern = Array.from({ length: STEP_COUNT }, () => ({
     active: false,
     degree: 0,
@@ -159,16 +159,17 @@ function generatedPattern(scaleName = "minor") {
     [0, 3, 4, 7, 8, 11, 14],
     [0, 5, 7, 8, 10, 12, 15],
   ];
+  const rootOnly = mode === "root";
   const steps = new Set(choose(templates));
 
   [0, 8].forEach((step) => steps.add(step));
   [1, 9, 12].forEach((step) => {
-    if (chance(0.28)) steps.add(step);
+    if (chance(rootOnly ? 0.42 : 0.28)) steps.add(step);
   });
 
   steps.forEach((index) => {
     pattern[index].active = true;
-    pattern[index].degree = bassDegreeForStep(index, scaleName);
+    pattern[index].degree = rootOnly ? 0 : bassDegreeForStep(index, scaleName);
     pattern[index].accent = index % 4 === 0 || chance(0.16);
   });
 
@@ -183,7 +184,7 @@ function generatedPattern(scaleName = "minor") {
   });
 
   [3, 7, 11, 15].forEach((index) => {
-    if (pattern[index].active && chance(0.44)) {
+    if (!rootOnly && pattern[index].active && chance(0.44)) {
       pattern[index].tune = choose([-1, 0, 0, 1]);
     }
   });
@@ -295,6 +296,7 @@ export function createBassModule({
   const generateButton = root.querySelector(".bass-generate");
   const cutoffDrawButton = root.querySelector(".bass-cutoff-draw");
   const clearButton = root.querySelector(".bass-clear");
+  const generateModeSelect = root.querySelector(".bass-gen-mode");
   const snapshotRoot = root.querySelector(".bass-snapshots");
   const chainRateSelect = root.querySelector(".bass-chain-rate");
   const chainSourcesRoot = root.querySelector(".bass-chain-sources");
@@ -316,7 +318,7 @@ export function createBassModule({
         scale: scaleSelect?.value || "minor",
         octave: octaveSelect?.value || "0",
         wave: waveSelect?.value || "sawtooth",
-        model: modelSelect?.value || "ms20",
+        model: modelSelect?.value || "minimoog",
         level: levelInput?.value || "62",
         sub: subInput?.value || "38",
         cutoff: cutoffInput?.value || "46",
@@ -348,7 +350,7 @@ export function createBassModule({
     if (scaleSelect) scaleSelect.value = controls.scale || "minor";
     if (octaveSelect) octaveSelect.value = controls.octave || "0";
     if (waveSelect) waveSelect.value = controls.wave || "sawtooth";
-    if (modelSelect) modelSelect.value = controls.model || "ms20";
+    if (modelSelect) modelSelect.value = controls.model || "minimoog";
     if (levelInput) levelInput.value = controls.level || "62";
     if (subInput) subInput.value = controls.sub || "38";
     if (cutoffInput) cutoffInput.value = controls.cutoff || "46";
@@ -650,7 +652,7 @@ export function createBassModule({
     const scale = scaleNotes(scaleSelect?.value);
     const degree = clampDegree(step.degree, scaleSelect?.value);
     const note = rootNote + octave + scale[degree] + normalizeTune(step.tune);
-    const model = modelSelect?.value || "ms20";
+    const model = modelSelect?.value || "minimoog";
     const level = normalizedInput(levelInput, 0.62);
     const sub = normalizedInput(subInput, 0.38);
     const cutoff = normalizedInput(cutoffInput, 0.46);
@@ -664,12 +666,12 @@ export function createBassModule({
     const driveAmount = normalizedInput(driveInput, 0.24);
     const accent = step.accent ? 1.28 : 1;
     const ms20 = model === "ms20";
-    const baseCutoff = expRange(effectiveCutoff, ms20 ? 72 : model === "acid303" ? 110 : 85, ms20 ? 3200 : model === "acid303" ? 5200 : 2800);
+    const baseCutoff = expRange(effectiveCutoff, ms20 ? 82 : model === "acid303" ? 95 : 85, ms20 ? 2600 : model === "acid303" ? 4300 : 2800);
     const peakCutoff = Math.min(
-      model === "acid303" ? 9200 : ms20 ? 7600 : 6800,
-      baseCutoff * (step.accent ? (model === "acid303" ? 5.4 : ms20 ? 4.8 : 3.2) : (model === "acid303" ? 3.4 : ms20 ? 2.9 : 1.9)),
+      model === "acid303" ? 7600 : ms20 ? 5600 : 6800,
+      baseCutoff * (step.accent ? (model === "acid303" ? 4.1 : ms20 ? 3.1 : 3.2) : (model === "acid303" ? 2.55 : ms20 ? 2.05 : 1.9)),
     );
-    const highpassBase = expRange(hpf, 24, ms20 ? 780 : model === "acid303" ? 260 : 150);
+    const highpassBase = expRange(hpf, 24, ms20 ? 420 : model === "acid303" ? 160 : 150);
     const frequency = midiToFrequency(note);
     const glide = normalizedInput(glideInput, 0.34);
     const lfoRate = 0.15 + normalizedInput(lfoRateInput, 0.24) * 11.85;
@@ -763,8 +765,8 @@ export function createBassModule({
     const data = buffer.getChannelData(0);
     const oversample = 2;
     const synthFilter = makeModelFilter(model);
-    const driveBoost = model === "acid303" ? 1.5 : model === "minimoog" ? 0.95 : 1.24;
-    const drive = makeDriveCurve(Math.min(1, driveAmount * driveBoost + (model === "ms20" ? 0.08 : 0)));
+    const driveBoost = model === "acid303" ? 1.08 : model === "minimoog" ? 0.95 : 0.84;
+    const drive = makeDriveCurve(Math.min(1, driveAmount * driveBoost + (model === "ms20" ? 0.025 : 0)));
     let phase = 0;
     let subPhase = 0;
 
@@ -789,14 +791,14 @@ export function createBassModule({
         const lfoMultiplier = 2 ** ((lfo * lfoAmount * 28) / 12);
         const cutoffHz = Math.max(45, (baseCutoff + (peakCutoff - baseCutoff) * filterEnv) * lfoMultiplier);
         const hpfHz = Math.max(18, highpassBase * (0.72 + 0.28 * filterEnv));
-        const filterResonance = Math.min(0.98, model === "acid303" ? 0.18 + resonance * 0.8 : model === "minimoog" ? 0.08 + resonance * 0.62 : 0.2 + resonance * 0.72);
+        const filterResonance = Math.min(0.98, model === "acid303" ? 0.16 + resonance * 0.58 : model === "minimoog" ? 0.08 + resonance * 0.62 : 0.1 + resonance * 0.46);
 
         const main = oscillatorSample(wave, phase);
         const subSample = oscillatorSample("square", subPhase);
-        const mainGain = model === "acid303" ? 0.82 : model === "minimoog" ? 0.72 : 0.9;
-        const subGain = model === "acid303" ? 0.36 : model === "minimoog" ? 0.92 : 0.62;
+        const mainGain = model === "acid303" ? 0.9 : model === "minimoog" ? 0.72 : 0.78;
+        const subGain = model === "acid303" ? 0.5 : model === "minimoog" ? 0.92 : 0.76;
         const mixed = main * Math.max(0.0001, mainGain - sub * 0.22) + subSample * sub * subGain;
-        const driven = drive(mixed * (model === "acid303" ? 1.55 : model === "minimoog" ? 0.98 : 1.35));
+        const driven = drive(mixed * (model === "acid303" ? 1.18 : model === "minimoog" ? 0.98 : 1.08));
         const filtered = synthFilter(driven, {
           cutoffHz,
           hpfHz,
@@ -911,7 +913,7 @@ export function createBassModule({
     renderSnapshots();
     renderChainSlots();
     generateButton?.addEventListener("click", () => {
-      state.pattern = generatedPattern(scaleSelect?.value);
+      state.pattern = generatedPattern(scaleSelect?.value, generateModeSelect?.value || "normal");
       renderPattern();
     });
     cutoffDrawButton?.addEventListener("click", () => {
@@ -951,5 +953,15 @@ export function createBassModule({
     });
   }
 
-  return { init, loadSnapshotSlot, play, reset, silence: stopActiveBass, stop, triggerStep };
+  function resetMute() {
+    performanceState.muted = false;
+    updatePerformanceButtons();
+  }
+
+  function resetSolo() {
+    performanceState.solo = false;
+    updatePerformanceButtons();
+  }
+
+  return { init, loadSnapshotSlot, play, reset, resetMute, resetSolo, silence: stopActiveBass, stop, triggerStep };
 }

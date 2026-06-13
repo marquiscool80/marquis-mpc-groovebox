@@ -23,12 +23,40 @@ export function createAudioEngine() {
       : 0;
     source.buffer = buffer;
     source.playbackRate.value = Math.max(0.25, Math.min(4, Number(options.playbackRate || 1) * pitchDrift));
-    gain.gain.value = Math.max(0, Math.min(1, level * gainDrift));
-    source.connect(gain);
+    const outputLevel = Math.max(0, Math.min(1, level * gainDrift));
+    const attack = Math.max(0, Number(options.attack || 0));
+    const sampleOffset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.001), Number(options.sampleOffset || 0)));
+    const maxDuration = Number(options.duration || 0);
+    const filterFrequency = Number(options.filterFrequency || 0);
+    let lastNode = source;
+    if (filterFrequency > 0) {
+      const filter = context.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = Math.max(80, Math.min(20000, filterFrequency));
+      filter.Q.value = Math.max(0.1, Math.min(4, Number(options.filterQ || 0.55)));
+      source.connect(filter);
+      lastNode = filter;
+    }
+    lastNode.connect(gain);
     gain.connect(context.destination);
     const startAt = context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift);
+    if (attack > 0.0005) {
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.linearRampToValueAtTime(outputLevel, startAt + attack);
+    } else {
+      gain.gain.setValueAtTime(outputLevel, startAt);
+    }
     let stopped = false;
-    source.start(startAt);
+    if (maxDuration > 0) {
+      const duration = Math.max(0.008, Math.min(buffer.duration - sampleOffset, maxDuration));
+      const release = Math.max(0.001, Number(options.release || 0.008));
+      const fadeAt = startAt + Math.max(0.004, duration - release);
+      gain.gain.setValueAtTime(outputLevel, fadeAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, fadeAt + release);
+      source.start(startAt, sampleOffset, duration);
+    } else {
+      source.start(startAt, sampleOffset);
+    }
     source.onended = () => {
       stopped = true;
       options.onended?.();

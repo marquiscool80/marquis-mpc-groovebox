@@ -157,6 +157,32 @@ select {
   color: #170404;
 }
 
+.transport-button.reset {
+  min-width: 84px;
+  min-height: 36px;
+  align-self: end;
+  background: #070a0b;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0;
+}
+
+.transport-button.mute-reset {
+  border-color: rgba(255, 200, 87, 0.44);
+  color: rgba(255, 200, 87, 0.8);
+}
+
+.transport-button.solo-reset {
+  border-color: rgba(255, 93, 87, 0.44);
+  color: rgba(255, 93, 87, 0.8);
+}
+
+.transport-button.reset.is-confirmed {
+  border-color: rgba(85, 240, 167, 0.9);
+  color: #7dffbd;
+  box-shadow: 0 0 14px rgba(85, 240, 167, 0.22);
+}
+
 .page-switch {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -758,6 +784,8 @@ select {
 .midi-tools {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-column: span 2;
+  min-width: 218px;
   min-height: 40px;
   border: 1px solid rgba(143, 164, 158, 0.38);
   border-radius: 6px;
@@ -768,11 +796,14 @@ select {
 .midi-tool {
   border: 0;
   border-right: 1px solid rgba(143, 164, 158, 0.22);
-  background: transparent;
-  color: var(--muted);
+  background: rgba(8, 10, 11, 0.9);
+  color: #b8d6ff;
   cursor: pointer;
   font-size: 0.68rem;
   font-weight: 950;
+  min-width: 0;
+  padding: 0 8px;
+  text-transform: uppercase;
 }
 
 .midi-tool:last-child {
@@ -780,8 +811,23 @@ select {
 }
 
 .midi-tool.is-active {
-  background: rgba(85, 240, 167, 0.16);
-  color: var(--green);
+  background:
+    linear-gradient(180deg, rgba(85, 240, 167, 0.34), rgba(8, 10, 11, 0.92));
+  color: #7dffbd;
+  box-shadow: inset 0 0 0 1px rgba(85, 240, 167, 0.42);
+}
+
+.midi-tool[data-tool="erase"] {
+  color: #ffeaa0;
+}
+
+.midi-tool[data-tool="erase"].is-active {
+  background:
+    linear-gradient(180deg, rgba(255, 93, 87, 0.42), rgba(8, 10, 11, 0.92));
+  color: #ffc4c1;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 93, 87, 0.62),
+    0 0 12px rgba(255, 93, 87, 0.16);
 }
 
 .midi-inspector {
@@ -1090,6 +1136,18 @@ select {
   box-shadow: 0 0 16px rgba(255, 200, 87, 0.2);
 }
 
+.user-pcm-library {
+  min-width: 180px;
+}
+
+.user-pcm-delete {
+  min-width: 96px;
+  border-color: rgba(255, 93, 87, 0.56);
+  color: #ffc4c1;
+  background:
+    linear-gradient(180deg, rgba(255, 93, 87, 0.2), rgba(8, 10, 11, 0.9));
+}
+
 .midi-notes-list {
   display: grid;
   grid-column: 1 / -1;
@@ -1271,10 +1329,10 @@ select {
 .sequencer-ruler,
 .track-row {
   display: grid;
-  grid-template-columns: 188px 54px 248px minmax(500px, 1fr) 112px 174px;
+  grid-template-columns: 188px 54px 310px minmax(500px, 1fr) 112px 174px;
   gap: 8px;
   align-items: center;
-  min-width: 1320px;
+  min-width: 1382px;
 }
 
 .sequencer-ruler {
@@ -1435,11 +1493,86 @@ select {
   line-height: 1.1;
 }
 
+.snare-fx-knob {
+  --knob-angle: 0deg;
+  --knob-level: 37.5%;
+  display: grid;
+  grid-template-areas:
+    "dial"
+    "label"
+    "value";
+  justify-items: center;
+  gap: 2px;
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: stretch;
+  width: 54px;
+  min-height: 78px;
+  border: 1px solid rgba(255, 93, 87, 0.4);
+  border-radius: 7px;
+  background:
+    linear-gradient(180deg, rgba(255, 93, 87, 0.08), transparent),
+    #070a0b;
+  color: #ffb0ad;
+  cursor: ns-resize;
+  font: inherit;
+  padding: 5px 4px;
+}
+
+.snare-fx-dial {
+  grid-area: dial;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 176, 173, 0.64);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 50%, #182022 0 35%, transparent 36%),
+    conic-gradient(from -135deg, rgba(255, 93, 87, 0.8) 0 var(--knob-level), rgba(143, 164, 158, 0.18) 0 75%, transparent 0);
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.55);
+}
+
+.snare-fx-dial::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 2px;
+  height: 9px;
+  border-radius: 999px;
+  background: #ffeaa0;
+  transform: translateX(-50%) rotate(var(--knob-angle));
+  transform-origin: 50% 10px;
+}
+
+.snare-fx-label {
+  grid-area: label;
+  color: var(--muted);
+  font-size: 0.48rem;
+  font-weight: 950;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.snare-fx-value {
+  grid-area: value;
+  color: #ffb0ad;
+  font-size: 0.62rem;
+  font-weight: 950;
+  line-height: 1;
+}
+
 .sample-tools {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) 70px;
+  grid-template-columns: 172px 54px 70px;
   grid-template-rows: repeat(2, 1fr);
   gap: 6px;
+}
+
+.generate-sample,
+.clear-sequence {
+  grid-column: 3;
 }
 
 .sample-drop {
@@ -1743,6 +1876,15 @@ select {
 .step.is-active[data-velocity="95"]::before {
   color: #8fa49e;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.7);
+}
+
+.track-row[data-track="2"] .step.is-active[data-snare-label]::before {
+  content: attr(data-snare-label);
+  top: -16px;
+  color: #ffeaa0;
+  font-size: 0.58rem;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .step[data-flam="true"]::after {

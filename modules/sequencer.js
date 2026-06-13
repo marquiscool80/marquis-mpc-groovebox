@@ -128,7 +128,6 @@ function addSnareHit(activeSteps, stepParams, step, velocity = 1, options = {}) 
   stepParams[step].velocity = normalizeVelocity(velocity);
   if (options.flam) stepParams[step].flam = true;
   if (options.roll) stepParams[step].snareRoll = normalizeSnareRoll(options.roll);
-  if (Number.isFinite(options.pitch)) stepParams[step].pitch = options.pitch;
 }
 
 function addHatHit(activeSteps, stepParams, step, velocity = 1, options = {}) {
@@ -140,6 +139,12 @@ function addHatHit(activeSteps, stepParams, step, velocity = 1, options = {}) {
   if (Number.isFinite(options.pitch)) stepParams[step].pitch = normalizePitch(options.pitch);
 }
 
+function addKickHit(activeSteps, stepParams, step, velocity = 1) {
+  if (step < 0 || step >= STEP_COUNT) return;
+  activeSteps.add(step);
+  stepParams[step].velocity = normalizeVelocity(velocity);
+}
+
 function generatedSequence(trackId, density = 60) {
   const activeSteps = new Set();
   const stepParams = emptyStepParams();
@@ -147,34 +152,45 @@ function generatedSequence(trackId, density = 60) {
   const amount = densityAmount(density);
 
   if (trackId === 1) {
-    addSteps(activeSteps, everyStep(16, 0));
-    addSteps(activeSteps, everyStep(16, 8), densityProbability(0.72, density, 0.12));
-    addSteps(activeSteps, [14, 30, 46, 60], densityProbability(0.45, density));
-    addSteps(activeSteps, [3, 19, 35, 51], densityProbability(0.18, density));
+    everyStep(16, 0).forEach((step) => addKickHit(activeSteps, stepParams, step, randomBetween(1.08, 1.18)));
+    everyStep(16, 8).forEach((step) => {
+      if (Math.random() < densityProbability(0.72, density, 0.12)) {
+        addKickHit(activeSteps, stepParams, step, randomBetween(0.88, 1.06));
+      }
+    });
+    [14, 30, 46, 60].forEach((step) => {
+      if (Math.random() < densityProbability(0.45, density)) {
+        addKickHit(activeSteps, stepParams, step, randomBetween(0.74, 0.96));
+      }
+    });
+    [3, 19, 35, 51].forEach((step) => {
+      if (Math.random() < densityProbability(0.18, density)) {
+        addKickHit(activeSteps, stepParams, step, randomBetween(0.62, 0.84));
+      }
+    });
   } else if (trackId === 2) {
     [16, 48].forEach((step) => addSnareHit(activeSteps, stepParams, step, randomBetween(1.02, 1.16)));
     [4, 36].forEach((step) => {
       if (Math.random() < densityProbability(0.36, density, 0.04)) {
-        addSnareHit(activeSteps, stepParams, step, randomBetween(0.48, 0.68), { pitch: -1 });
+        addSnareHit(activeSteps, stepParams, step, randomBetween(0.48, 0.68));
       }
     });
     [23, 31, 44, 55].forEach((step) => {
       if (Math.random() < densityProbability(0.42, density, 0.04)) {
         addSnareHit(activeSteps, stepParams, step, randomBetween(0.5, 0.82), {
           flam: Math.random() < 0.22 + amount * 0.24,
-          pitch: choose([-1, 0, 0, 1]),
         });
       }
     });
     [13, 29, 45, 61].forEach((step) => {
       if (Math.random() < densityProbability(0.3, density)) {
-        addSnareHit(activeSteps, stepParams, step, randomBetween(0.34, 0.58), { pitch: choose([-2, -1, 0]) });
+        addSnareHit(activeSteps, stepParams, step, randomBetween(0.34, 0.58));
       }
     });
     if (amount > 0.58) {
       [8, 24, 40, 56].forEach((step) => {
         if (Math.random() < densityProbability(0.24 + amount * 0.22, density)) {
-          addSnareHit(activeSteps, stepParams, step, randomBetween(0.38, 0.64), { pitch: -1 });
+          addSnareHit(activeSteps, stepParams, step, randomBetween(0.38, 0.64));
         }
       });
     }
@@ -184,7 +200,6 @@ function generatedSequence(trackId, density = 60) {
           addSnareHit(activeSteps, stepParams, step, humanFillVelocity(index, 6, 0.38, 0.82), {
             roll: step % 16 >= 14 ? choose([2, 3]) : 1,
             flam: step % 16 === 15 && Math.random() < 0.46,
-            pitch: step % 16 >= 14 ? choose([0, 1, 2]) : choose([-1, 0]),
           });
         }
       });
@@ -288,7 +303,6 @@ function generatedFill(trackId, density = 60, fillStart = 48) {
         stepParams[step].velocity = Math.min(stepParams[step].velocity, offset >= 14 ? 0.86 : 0.94);
       }
       stepParams[step].flam = offset === 15 || (offset >= 12 && Math.random() < densityProbability(0.3, density));
-      stepParams[step].pitch = offset >= 13 ? choose([0, 1, 1, 2]) : choose([-1, 0, 0, 1]);
     });
   } else if (trackId === 3) {
     addSteps(activeSteps, choose([[7, 11, 15], [6, 10, 14, 15], [3, 8, 12, 15]]).map((offset) => fillStart + offset), densityProbability(0.76, density, 0.18));
@@ -319,7 +333,7 @@ function generatedFill(trackId, density = 60, fillStart = 48) {
     addSteps(activeSteps, steps(0, 15), densityProbability(0.8, density, 0.15));
   }
 
-  if (trackId !== 4) {
+  if (trackId !== 2 && trackId !== 4) {
     [...activeSteps].forEach((step, index) => {
       if (!stepParams[step].velocity || stepParams[step].velocity === 1) {
         stepParams[step].velocity = humanFillVelocity(index, activeSteps.size, 0.7, 1.06);
@@ -348,6 +362,12 @@ function pitchLabel(value) {
   const pitch = normalizePitch(value);
   if (pitch > 0) return `+${pitch}`;
   return String(pitch);
+}
+
+function snareStepLabel(params = {}) {
+  const velocity = Math.round(normalizeVelocity(params.velocity) * 100);
+  const pitch = normalizePitch(params.pitch);
+  return pitch === 0 ? `V${velocity}` : `V${velocity} T${pitchLabel(pitch)}`;
 }
 
 function nextPitch(value, direction = 1) {
@@ -422,6 +442,52 @@ function snareRollVelocity(hit, roll, velocity) {
   if (roll <= 1) return normalizeVelocity(velocity);
   const ramp = hit / (roll - 1);
   return normalizeVelocity(velocity) * (0.52 + ramp * 0.36);
+}
+
+function snareRollHumanize(hit, roll, stepSeconds, velocity) {
+  const ramp = roll <= 1 ? 1 : hit / (roll - 1);
+  const ghost = hit < roll - 1;
+  const density = Math.max(0, Math.min(1, (roll - 2) / 4));
+  return {
+    sampleOffset: randomBetween(0.0015, ghost ? 0.014 : 0.006),
+    attack: randomBetween(ghost ? 0.0025 : 0.0006, ghost ? 0.008 : 0.0024),
+    duration: ghost
+      ? Math.max(0.028, Math.min(stepSeconds * 0.82, stepSeconds / Math.max(1, roll) * randomBetween(1.45, 2.25)))
+      : 0,
+    release: ghost ? randomBetween(0.004, 0.012) : 0.018,
+    filterFrequency: ghost
+      ? randomBetween(3200 - density * 900, 6200 - density * 1200)
+      : randomBetween(5600, 9200),
+    filterQ: randomBetween(0.38, 0.72),
+    playbackRate: 2 ** (((ramp * 0.28 - 0.12) + randomBetween(-0.055, 0.065)) / 12),
+    levelTrim: (ghost ? randomBetween(0.82, 0.96) : randomBetween(0.96, 1.05)) * (0.92 + normalizeVelocity(velocity) * 0.08),
+  };
+}
+
+function snareFastRepeatHumanize(stepSeconds, velocity, shouldShorten = true, amount = 0.5) {
+  const fx = Math.max(0, Math.min(1, Number(amount || 0)));
+  if (fx <= 0.001) {
+    return {
+      sampleOffset: 0,
+      attack: 0,
+      duration: 0,
+      release: 0.008,
+      filterFrequency: 0,
+      filterQ: 0.55,
+      playbackRate: 1,
+      levelTrim: 1,
+    };
+  }
+  return {
+    sampleOffset: randomBetween(0.0004, 0.0055) * fx,
+    attack: randomBetween(0.0002, 0.0022) * fx,
+    duration: shouldShorten ? Math.max(0.07, Math.min(stepSeconds * (1.65 - fx * 0.35), randomBetween(0.16 - fx * 0.04, 0.3 - fx * 0.08))) : 0,
+    release: shouldShorten ? randomBetween(0.014, 0.026) : 0.022,
+    filterFrequency: randomBetween(12000 - fx * 5200, 18000 - fx * 6000),
+    filterQ: randomBetween(0.2, 0.36 + fx * 0.12),
+    playbackRate: 2 ** (randomBetween(-0.035, 0.04) * fx / 12),
+    levelTrim: 1 + randomBetween(-0.02, 0.04) * fx + (normalizeVelocity(velocity) - 1) * 0.02 * fx,
+  };
 }
 
 function flamDelaySeconds(stepSeconds) {
@@ -508,6 +574,7 @@ export function createSequencer({
     })),
     step: 0,
     loopCount: 0,
+    snareRepeatFx: 0.5,
     visiblePage: 0,
     globalSnapshots: readStoredGlobalDrumSnapshots(),
     timer: null,
@@ -519,6 +586,7 @@ export function createSequencer({
   let paintState = null;
   let pitchDrag = null;
   let ratchetDrag = null;
+  let snareRollDrag = null;
   let velocityDrag = null;
 
   function visibleStart() {
@@ -657,6 +725,16 @@ export function createSequencer({
     });
   }
 
+  function updateSnareFxKnob(knob) {
+    if (!knob) return;
+    const value = Math.round(state.snareRepeatFx * 100);
+    knob.style.setProperty("--knob-angle", `${-135 + state.snareRepeatFx * 270}deg`);
+    knob.style.setProperty("--knob-level", `${state.snareRepeatFx * 75}%`);
+    knob.dataset.value = String(value);
+    knob.setAttribute("aria-valuenow", String(value));
+    knob.querySelector(".snare-fx-value").textContent = String(value);
+  }
+
   function render() {
     trackList.innerHTML = "";
     updateRuler();
@@ -671,23 +749,24 @@ export function createSequencer({
 
       const head = document.createElement("div");
       head.className = "track-head";
+      const kickHint = track.id === 1 ? "<em>Ctrl-drag=velocity</em>" : "";
       const hatHint = track.id === 4
         ? "<em>Drag=pitch / Ctrl-drag=velocity / Alt-drag=ratchet / Shift+Alt=mode</em>"
         : track.id === 5
           ? "<em>Ctrl-drag=velocity</em>"
           : "";
-      const snareHint = track.id === 2 ? "<em>Drag=velocity / Shift-click=flam</em>" : "";
+      const snareHint = track.id === 2 ? "<em>Drag=tune / Ctrl-drag=velocity / Alt-drag=roll / Shift-click=flam</em>" : "";
       head.innerHTML = `
         <span class="track-number">${String(track.id).padStart(2, "0")}</span>
         <button class="track-audition" type="button" aria-label="${track.name} sample spielen">▶</button>
         <div>
           <strong>${track.name}</strong>
           <small>${track.pad}</small>
+          ${kickHint}
           ${hatHint}
           ${snareHint}
         </div>
       `;
-
       const trackSwitches = document.createElement("div");
       trackSwitches.className = "track-switches";
       const muteButton = document.createElement("button");
@@ -722,6 +801,22 @@ export function createSequencer({
       clearSequenceButton.type = "button";
       clearSequenceButton.textContent = "Clear Seq";
       sampleTools.append(drop, generateButton, clearSequenceButton);
+      if (track.id === 2) {
+        const snareFxKnob = document.createElement("button");
+        snareFxKnob.className = "snare-fx-knob";
+        snareFxKnob.type = "button";
+        snareFxKnob.setAttribute("role", "slider");
+        snareFxKnob.setAttribute("aria-label", "Snare envelope intensity");
+        snareFxKnob.setAttribute("aria-valuemin", "0");
+        snareFxKnob.setAttribute("aria-valuemax", "100");
+        snareFxKnob.innerHTML = `
+          <span class="snare-fx-dial" aria-hidden="true"></span>
+          <span class="snare-fx-label">Snare Env</span>
+          <span class="snare-fx-value">50</span>
+        `;
+        updateSnareFxKnob(snareFxKnob);
+        sampleTools.appendChild(snareFxKnob);
+      }
 
       const steps = document.createElement("div");
       steps.className = "steps";
@@ -738,10 +833,12 @@ export function createSequencer({
           button.dataset.ratchet = String(normalizeRatchet(track.stepParams[index]?.ratchet));
           button.dataset.ratchetMode = normalizeRatchetMode(track.stepParams[index]?.ratchetMode);
           button.dataset.ratchetLabel = ratchetLabel(track.stepParams[index]);
+        }
+        if (track.id === 2 || track.id === 4) {
           button.dataset.pitch = String(normalizePitch(track.stepParams[index]?.pitch));
           button.dataset.pitchLabel = pitchLabel(track.stepParams[index]?.pitch);
         }
-        if (track.id === 2 || track.id === 4 || track.id === 5) {
+        if (track.id === 1 || track.id === 2 || track.id === 4 || track.id === 5) {
           const velocityValue = Math.round(normalizeVelocity(track.stepParams[index]?.velocity) * 100);
           if (track.id === 2 || velocityValue !== 100) {
             button.dataset.velocity = String(velocityValue);
@@ -751,6 +848,7 @@ export function createSequencer({
         if (track.id === 2) {
           button.dataset.flam = String(normalizeFlam(track.stepParams[index]?.flam));
           button.dataset.snareRoll = String(normalizeSnareRoll(track.stepParams[index]?.snareRoll));
+          button.dataset.snareLabel = snareStepLabel(track.stepParams[index]);
         }
         steps.appendChild(button);
       }
@@ -842,6 +940,34 @@ export function createSequencer({
       row.querySelector(".length-select").value = String(track.stepLength);
 
       row.querySelector(".track-audition").addEventListener("click", () => audio.trigger(track.buffer, track.level));
+      row.querySelector(".snare-fx-knob")?.addEventListener("pointerdown", (event) => {
+        const knob = event.currentTarget;
+        event.preventDefault();
+        const startY = event.clientY;
+        const startValue = state.snareRepeatFx;
+        let changed = false;
+        knob.setPointerCapture?.(event.pointerId);
+        const move = (moveEvent) => {
+          if (moveEvent.pointerId !== event.pointerId) return;
+          const delta = (startY - moveEvent.clientY) / 120;
+          state.snareRepeatFx = Math.max(0, Math.min(1, startValue + delta));
+          changed = true;
+          updateSnareFxKnob(knob);
+        };
+        const up = (upEvent) => {
+          if (upEvent.pointerId !== event.pointerId) return;
+          knob.removeEventListener("pointermove", move);
+          knob.removeEventListener("pointerup", up);
+          knob.removeEventListener("pointercancel", up);
+          if (!changed && state.snareRepeatFx <= 0.001) {
+            state.snareRepeatFx = 0.5;
+            updateSnareFxKnob(knob);
+          }
+        };
+        knob.addEventListener("pointermove", move);
+        knob.addEventListener("pointerup", up);
+        knob.addEventListener("pointercancel", up);
+      });
       muteButton.addEventListener("click", () => {
         track.muted = !track.muted;
         muteButton.classList.toggle("is-active", track.muted);
@@ -902,7 +1028,7 @@ export function createSequencer({
           paintState = null;
           return;
         }
-        if (track.id === 2 || ((track.id === 4 || track.id === 5) && event.ctrlKey)) {
+        if (((track.id === 1 || track.id === 2) && event.ctrlKey) || ((track.id === 4 || track.id === 5) && event.ctrlKey)) {
           velocityDrag = {
             button,
             changed: false,
@@ -913,6 +1039,23 @@ export function createSequencer({
             step,
             track,
           };
+          button.setPointerCapture?.(event.pointerId);
+          paintState = null;
+          return;
+        }
+        if (track.id === 2 && event.altKey) {
+          snareRollDrag = {
+            button,
+            pointerId: event.pointerId,
+            startRoll: normalizeSnareRoll(track.stepParams[step].snareRoll),
+            startY: event.clientY,
+            step,
+            track,
+            changed: false,
+          };
+          track.activeSteps.add(step);
+          button.dataset.snareRoll = String(normalizeSnareRoll(track.stepParams[step].snareRoll));
+          button.classList.add("is-active");
           button.setPointerCapture?.(event.pointerId);
           paintState = null;
           return;
@@ -940,7 +1083,7 @@ export function createSequencer({
           paintState = null;
           return;
         }
-        if (track.id === 4) {
+        if (track.id === 2 || track.id === 4) {
           pitchDrag = {
             button,
             pointerId: event.pointerId,
@@ -999,7 +1142,23 @@ export function createSequencer({
             delete velocityDrag.button.dataset.velocity;
             delete velocityDrag.button.dataset.velocityLabel;
           }
+          if (track.id === 2) {
+            velocityDrag.button.dataset.snareLabel = snareStepLabel(track.stepParams[velocityDrag.step]);
+          }
           velocityDrag.button.classList.add("is-active");
+          paintState = null;
+          return;
+        }
+        if (snareRollDrag && snareRollDrag.track === track && snareRollDrag.pointerId === event.pointerId && event.buttons === 1) {
+          const dragDistance = snareRollDrag.startY - event.clientY;
+          const rollOffset = Math.trunc(dragDistance / 12);
+          if (rollOffset === 0) return;
+          const next = Math.max(1, Math.min(6, snareRollDrag.startRoll + rollOffset));
+          snareRollDrag.changed = true;
+          track.stepParams[snareRollDrag.step].snareRoll = next;
+          track.activeSteps.add(snareRollDrag.step);
+          snareRollDrag.button.dataset.snareRoll = String(next);
+          snareRollDrag.button.classList.add("is-active");
           paintState = null;
           return;
         }
@@ -1012,6 +1171,9 @@ export function createSequencer({
         track.activeSteps.add(pitchDrag.step);
         pitchDrag.button.dataset.pitch = String(next);
         pitchDrag.button.dataset.pitchLabel = pitchLabel(next);
+        if (track.id === 2) {
+          pitchDrag.button.dataset.snareLabel = snareStepLabel(track.stepParams[pitchDrag.step]);
+        }
         pitchDrag.button.classList.add("is-active");
         paintState = null;
       });
@@ -1036,9 +1198,16 @@ export function createSequencer({
           ratchetDrag.button.dataset.ratchetLabel = ratchetLabel(params);
           ratchetDrag.button.classList.add("is-active");
         }
+        if (snareRollDrag && snareRollDrag.track === track && snareRollDrag.pointerId === event.pointerId && !snareRollDrag.changed) {
+          const params = track.stepParams[snareRollDrag.step];
+          params.snareRoll = normalizeSnareRoll(params.snareRoll) >= 6 ? 1 : normalizeSnareRoll(params.snareRoll) + 1;
+          snareRollDrag.button.dataset.snareRoll = String(normalizeSnareRoll(params.snareRoll));
+          snareRollDrag.button.classList.add("is-active");
+        }
         paintState = null;
         pitchDrag = null;
         ratchetDrag = null;
+        snareRollDrag = null;
         velocityDrag = null;
       });
       steps.addEventListener("pointerleave", (event) => {
@@ -1205,9 +1374,16 @@ export function createSequencer({
           const velocity = normalizeVelocity(params.velocity);
           if (roll > 1) {
             for (let hit = 0; hit < roll; hit += 1) {
-              audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity), {
+              const rollHumanize = snareRollHumanize(hit, roll, currentStepMs / 1000, velocity);
+              audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity) * rollHumanize.levelTrim, {
                 delay: scheduleLead + swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
-                playbackRate: 2 ** (((hit / Math.max(1, roll - 1)) * 0.9 - 0.35) / 12),
+                playbackRate: pitchRate(params.pitch) * rollHumanize.playbackRate,
+                sampleOffset: rollHumanize.sampleOffset,
+                attack: rollHumanize.attack,
+                duration: rollHumanize.duration,
+                release: rollHumanize.release,
+                filterFrequency: rollHumanize.filterFrequency,
+                filterQ: rollHumanize.filterQ,
                 timeHumanize: false,
               });
             }
@@ -1223,14 +1399,29 @@ export function createSequencer({
               timeHumanize: false,
             });
           } else {
-            audio.trigger(track.buffer, track.level * velocity, {
+            const previousStep = (localStep - 1 + track.stepLength) % track.stepLength;
+            const previousTwoStep = (localStep - 2 + track.stepLength) % track.stepLength;
+            const nextStep = (localStep + 1) % track.stepLength;
+            const nextTwoStep = (localStep + 2) % track.stepLength;
+            const fastRepeat = track.activeSteps.has(previousStep) || track.activeSteps.has(previousTwoStep);
+            const repeatContinues = track.activeSteps.has(nextStep) || track.activeSteps.has(nextTwoStep);
+            const repeatHumanize = fastRepeat ? snareFastRepeatHumanize(currentStepMs / 1000, velocity, repeatContinues, state.snareRepeatFx) : null;
+            audio.trigger(track.buffer, track.level * velocity * (repeatHumanize?.levelTrim || 1), {
               delay: scheduleLead + swingDelay,
-              playbackRate: pitchRate(params.pitch),
+              playbackRate: pitchRate(params.pitch) * (repeatHumanize?.playbackRate || 1),
+              sampleOffset: repeatHumanize?.sampleOffset || 0,
+              attack: repeatHumanize?.attack || 0,
+              duration: repeatHumanize?.duration || 0,
+              release: repeatHumanize?.release || 0.008,
+              filterFrequency: repeatHumanize?.filterFrequency || 0,
+              filterQ: repeatHumanize?.filterQ || 0.55,
               timeHumanize: false,
             });
           }
         } else if (track.activeSteps.has(localStep)) {
-          audio.trigger(track.buffer, track.level, {
+          const params = track.stepParams[localStep];
+          const velocity = track.id === 1 ? normalizeVelocity(params.velocity) : 1;
+          audio.trigger(track.buffer, track.level * velocity, {
             delay: scheduleLead + swingDelay,
             timeHumanize: track.id > 3,
           });
@@ -1337,6 +1528,7 @@ export function createSequencer({
       paintState = null;
       pitchDrag = null;
       ratchetDrag = null;
+      snareRollDrag = null;
     });
   }
 
@@ -1401,5 +1593,21 @@ export function createSequencer({
     paintPlayhead();
   }
 
-  return { getKit, init, loadKit, play, stop };
+  function resetMute() {
+    state.tracks.forEach((track) => {
+      track.muted = false;
+    });
+    render();
+    paintPlayhead();
+  }
+
+  function resetSolo() {
+    state.tracks.forEach((track) => {
+      track.solo = false;
+    });
+    render();
+    paintPlayhead();
+  }
+
+  return { getKit, init, loadKit, play, resetMute, resetSolo, stop };
 }

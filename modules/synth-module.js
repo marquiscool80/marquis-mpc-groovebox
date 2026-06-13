@@ -5,6 +5,9 @@ const BEATS_PER_BAR = 4;
 const SYNTH_OUTPUT_GAIN = 1.85;
 const SYNTH_SNAPSHOT_STORAGE_KEY = "marquis-mpc-synth-snapshots";
 const USER_PCM_PROGRAM = "900";
+const USER_PCM_DB = "marquis-mpc-user-pcm";
+const USER_PCM_STORE = "samples";
+const USER_PCM_KEY = "latest";
 const SCALES = {
   minor: [0, 2, 3, 5, 7, 8, 10],
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -230,119 +233,102 @@ const GM_PRESETS = {
     gain: 0.17,
   },
   90: {
-    name: "PCM Piano Stack",
-    pcmAttack: "piano",
-    oscillators: [{ wave: "triangle", gain: 0.54 }, { wave: "sine", octave: 1, gain: 0.18 }, { wave: "sawtooth", detune: 9, gain: 0.16 }],
+    name: "VSCO Upright Piano",
+    samples: [
+      { path: "assets/pcm/vsco/piano-000.wav", root: 21 },
+      { path: "assets/pcm/vsco/piano-012.wav", root: 33 },
+      { path: "assets/pcm/vsco/piano-024.wav", root: 45 },
+      { path: "assets/pcm/vsco/piano-036.wav", root: 57 },
+      { path: "assets/pcm/vsco/piano-044.wav", root: 65 },
+    ],
     attack: 0.003,
-    decay: 0.42,
-    sustain: 0.2,
-    release: 0.58,
-    brightness: 3900,
+    decay: 0.48,
+    sustain: 0.18,
+    release: 0.72,
+    brightness: 4300,
     filterType: "lowpass",
-    q: 0.52,
-    env: 0.65,
-    drive: 0.08,
-    gain: 0.24,
+    q: 0.42,
+    env: 0.14,
+    gain: 0.36,
   },
   91: {
-    name: "PCM Bell",
-    pcmAttack: "bell",
-    oscillators: [{ wave: "sine", gain: 0.62 }, { wave: "triangle", detune: 19, gain: 0.26 }, { wave: "sine", octave: 2, gain: 0.16 }],
-    attack: 0.004,
-    decay: 0.82,
-    sustain: 0.14,
-    release: 1.25,
+    name: "VSCO Harp",
+    samples: [
+      { path: "assets/pcm/vsco/harp-c3.wav", root: 48 },
+      { path: "assets/pcm/vsco/harp-c5.wav", root: 72 },
+      { path: "assets/pcm/vsco/harp-a6.wav", root: 93 },
+    ],
+    attack: 0.002,
+    decay: 0.62,
+    sustain: 0.12,
+    release: 1.1,
     brightness: 5200,
     filterType: "lowpass",
-    q: 0.72,
-    tremolo: 4.8,
-    gain: 0.2,
+    q: 0.48,
+    gain: 0.34,
   },
   92: {
-    name: "PCM Choir Pad",
-    pcmAttack: "choir",
-    oscillators: [{ wave: "sine", detune: -10, gain: 0.38 }, { wave: "triangle", detune: 10, gain: 0.42 }, { wave: "sawtooth", octave: 1, gain: 0.1 }],
-    attack: 0.32,
-    decay: 0.5,
+    name: "VSCO String Ensemble",
+    samples: [
+      { path: "assets/pcm/vsco/contrabass-e0.wav", root: 16 },
+      { path: "assets/pcm/vsco/cello-c1.wav", root: 24 },
+      { path: "assets/pcm/vsco/viola-c2.wav", root: 36 },
+      { path: "assets/pcm/vsco/violin-g3.wav", root: 55 },
+      { path: "assets/pcm/vsco/violin-c5.wav", root: 72 },
+      { path: "assets/pcm/vsco/violin-c6.wav", root: 84 },
+    ],
+    attack: 0.022,
+    decay: 0.18,
     sustain: 0.78,
-    release: 1.5,
-    brightness: 1320,
-    filterType: "bandpass",
-    q: 0.78,
-    vibrato: 4.1,
-    vibratoDepth: 4,
-    noise: 0.012,
-    gain: 0.17,
+    release: 0.92,
+    brightness: 2500,
+    filterType: "lowpass",
+    q: 0.44,
+    vibratoDepth: 2,
+    gain: 0.36,
   },
   93: {
-    name: "PCM Pick Bass",
-    pcmAttack: "pick",
-    oscillators: [{ wave: "triangle", gain: 0.7 }, { wave: "square", octave: -1, gain: 0.28 }],
-    attack: 0.002,
-    decay: 0.26,
-    sustain: 0.38,
-    release: 0.18,
-    brightness: 1200,
-    filterType: "lowpass",
-    q: 0.9,
-    env: 0.62,
-    drive: 0.22,
-    gain: 0.3,
-  },
-  94: {
-    name: "PCM Orch Hit",
-    pcmAttack: "hit",
-    oscillators: [{ wave: "sawtooth", gain: 0.48 }, { wave: "square", octave: 1, gain: 0.2 }, { wave: "triangle", octave: -1, gain: 0.18 }],
-    attack: 0.003,
-    decay: 0.34,
-    sustain: 0.05,
-    release: 0.28,
-    brightness: 4800,
-    filterType: "lowpass",
-    q: 0.95,
-    env: 1.2,
-    drive: 0.18,
-    noise: 0.02,
-    gain: 0.24,
-  },
-  95: {
-    name: "VSCO Cello Ens",
-    samples: [
-      { path: "assets/pcm/vsco-test/cello-c1.wav", root: 24 },
-      { path: "assets/pcm/vsco-test/cello-c3.wav", root: 48 },
-    ],
-    attack: 0.035,
-    decay: 0.18,
-    sustain: 0.86,
-    release: 0.72,
-    brightness: 1800,
-    filterType: "lowpass",
-    q: 0.45,
-    vibratoDepth: 2,
-    gain: 0.42,
-  },
-  96: {
     name: "VSCO Violin",
     samples: [
-      { path: "assets/pcm/vsco-test/violin-a3.wav", root: 57 },
-      { path: "assets/pcm/vsco-test/violin-a4.wav", root: 69 },
-      { path: "assets/pcm/vsco-test/violin-a5.wav", root: 81 },
+      { path: "assets/pcm/vsco/violin-g3.wav", root: 55 },
+      { path: "assets/pcm/vsco/violin-c4.wav", root: 60 },
+      { path: "assets/pcm/vsco/violin-c5.wav", root: 72 },
+      { path: "assets/pcm/vsco/violin-c6.wav", root: 84 },
     ],
-    attack: 0.025,
+    attack: 0.018,
     decay: 0.16,
     sustain: 0.78,
     release: 0.82,
-    brightness: 2600,
+    brightness: 2900,
     filterType: "lowpass",
     q: 0.42,
     vibratoDepth: 3,
     gain: 0.34,
   },
-  97: {
+  94: {
+    name: "VSCO Cello & Bass",
+    samples: [
+      { path: "assets/pcm/vsco/contrabass-e0.wav", root: 16 },
+      { path: "assets/pcm/vsco/contrabass-e1.wav", root: 28 },
+      { path: "assets/pcm/vsco/cello-c1.wav", root: 24 },
+      { path: "assets/pcm/vsco/cello-c3.wav", root: 48 },
+    ],
+    attack: 0.018,
+    decay: 0.18,
+    sustain: 0.82,
+    release: 0.65,
+    brightness: 1650,
+    filterType: "lowpass",
+    q: 0.5,
+    drive: 0.04,
+    gain: 0.46,
+  },
+  95: {
     name: "VSCO Flute",
     samples: [
-      { path: "assets/pcm/vsco-test/flute-a3.wav", root: 57 },
-      { path: "assets/pcm/vsco-test/flute-a4.wav", root: 69 },
+      { path: "assets/pcm/vsco/flute-c4.wav", root: 60 },
+      { path: "assets/pcm/vsco/flute-c5.wav", root: 72 },
+      { path: "assets/pcm/vsco/flute-c6.wav", root: 84 },
     ],
     attack: 0.018,
     decay: 0.2,
@@ -354,39 +340,129 @@ const GM_PRESETS = {
     vibratoDepth: 4,
     gain: 0.32,
   },
-  98: {
-    name: "VSCO Mallets",
+  96: {
+    name: "VSCO Oboe",
     samples: [
-      { path: "assets/pcm/vsco-test/marimba-g2.wav", root: 43 },
-      { path: "assets/pcm/vsco-test/marimba-c4.wav", root: 60 },
-      { path: "assets/pcm/vsco-test/glock-c6.wav", root: 84 },
+      { path: "assets/pcm/vsco/oboe-as2.wav", root: 46 },
+      { path: "assets/pcm/vsco/oboe-d4.wav", root: 62 },
+      { path: "assets/pcm/vsco/oboe-f5.wav", root: 77 },
     ],
-    attack: 0.002,
-    decay: 0.7,
-    sustain: 0.08,
-    release: 0.84,
-    brightness: 5800,
+    attack: 0.022,
+    decay: 0.18,
+    sustain: 0.8,
+    release: 0.62,
+    brightness: 3600,
     filterType: "lowpass",
-    q: 0.55,
-    gain: 0.36,
+    q: 0.5,
+    vibratoDepth: 3,
+    gain: 0.34,
+  },
+  97: {
+    name: "VSCO Clarinet",
+    samples: [
+      { path: "assets/pcm/vsco/clarinet-d2.wav", root: 38 },
+      { path: "assets/pcm/vsco/clarinet-d3.wav", root: 50 },
+      { path: "assets/pcm/vsco/clarinet-d4.wav", root: 62 },
+    ],
+    attack: 0.02,
+    decay: 0.2,
+    sustain: 0.82,
+    release: 0.6,
+    brightness: 3200,
+    filterType: "lowpass",
+    q: 0.46,
+    vibratoDepth: 2,
+    gain: 0.35,
+  },
+  98: {
+    name: "VSCO Bassoon",
+    samples: [
+      { path: "assets/pcm/vsco/bassoon-c2.wav", root: 36 },
+      { path: "assets/pcm/vsco/bassoon-c3.wav", root: 48 },
+      { path: "assets/pcm/vsco/bassoon-c4.wav", root: 60 },
+    ],
+    attack: 0.024,
+    decay: 0.22,
+    sustain: 0.82,
+    release: 0.62,
+    brightness: 2100,
+    filterType: "lowpass",
+    q: 0.5,
+    drive: 0.03,
+    gain: 0.4,
   },
   99: {
-    name: "VSCO Low Brass",
+    name: "VSCO Brass",
     samples: [
-      { path: "assets/pcm/vsco-test/tuba-as0.wav", root: 22 },
-      { path: "assets/pcm/vsco-test/tuba-as1.wav", root: 34 },
+      { path: "assets/pcm/vsco/horn-c1.wav", root: 24 },
+      { path: "assets/pcm/vsco/horn-c3.wav", root: 48 },
+      { path: "assets/pcm/vsco/trumpet-d4.wav", root: 62 },
+      { path: "assets/pcm/vsco/trumpet-c5.wav", root: 72 },
     ],
     attack: 0.022,
     decay: 0.18,
     sustain: 0.82,
-    release: 0.5,
-    brightness: 1350,
+    release: 0.56,
+    brightness: 2300,
     filterType: "lowpass",
     q: 0.6,
-    drive: 0.06,
-    gain: 0.46,
+    drive: 0.07,
+    gain: 0.42,
   },
   100: {
+    name: "VSCO Trumpet",
+    samples: [
+      { path: "assets/pcm/vsco/trumpet-c3.wav", root: 48 },
+      { path: "assets/pcm/vsco/trumpet-d4.wav", root: 62 },
+      { path: "assets/pcm/vsco/trumpet-c5.wav", root: 72 },
+    ],
+    attack: 0.012,
+    decay: 0.18,
+    sustain: 0.78,
+    release: 0.48,
+    brightness: 3400,
+    filterType: "lowpass",
+    q: 0.58,
+    drive: 0.07,
+    gain: 0.36,
+  },
+  101: {
+    name: "VSCO Horn",
+    samples: [
+      { path: "assets/pcm/vsco/horn-c1.wav", root: 24 },
+      { path: "assets/pcm/vsco/horn-c3.wav", root: 48 },
+      { path: "assets/pcm/vsco/horn-f4.wav", root: 65 },
+    ],
+    attack: 0.026,
+    decay: 0.18,
+    sustain: 0.84,
+    release: 0.62,
+    brightness: 1900,
+    filterType: "lowpass",
+    q: 0.56,
+    drive: 0.04,
+    gain: 0.43,
+  },
+  102: {
+    name: "VSCO Mallets",
+    samples: [
+      { path: "assets/pcm/vsco/marimba-c2.wav", root: 36 },
+      { path: "assets/pcm/vsco/marimba-c4.wav", root: 60 },
+      { path: "assets/pcm/vsco/marimba-c6.wav", root: 84 },
+      { path: "assets/pcm/vsco/glock-c5.wav", root: 72 },
+      { path: "assets/pcm/vsco/glock-c6.wav", root: 84 },
+      { path: "assets/pcm/vsco/xylo-c5.wav", root: 72 },
+    ],
+    attack: 0.002,
+    decay: 0.72,
+    sustain: 0.08,
+    release: 0.86,
+    brightness: 6200,
+    filterType: "lowpass",
+    q: 0.55,
+    gain: 0.36,
+  },
+  103: {
     name: "VSCO Timpani",
     samples: [
       { path: "assets/pcm/vsco-test/timpani-hit.wav", root: 41 },
@@ -400,85 +476,6 @@ const GM_PRESETS = {
     q: 0.6,
     drive: 0.08,
     gain: 0.5,
-  },
-  101: {
-    name: "Iowa Piano MF",
-    samples: [
-      { path: "assets/pcm/iowa-piano/piano-mf-c2.wav", root: 36 },
-      { path: "assets/pcm/iowa-piano/piano-mf-c3.wav", root: 48 },
-      { path: "assets/pcm/iowa-piano/piano-mf-c4.wav", root: 60 },
-      { path: "assets/pcm/iowa-piano/piano-mf-c5.wav", root: 72 },
-      { path: "assets/pcm/iowa-piano/piano-mf-c6.wav", root: 84 },
-    ],
-    attack: 0.004,
-    decay: 0.42,
-    sustain: 0.2,
-    release: 0.62,
-    brightness: 3800,
-    filterType: "lowpass",
-    q: 0.42,
-    env: 0.18,
-    gain: 0.38,
-  },
-  102: {
-    name: "AKWF Analog",
-    samples: [{ path: "assets/pcm/akwf/akwf-0001.wav", root: 38 }],
-    loopSamples: true,
-    attack: 0.002,
-    decay: 0.18,
-    sustain: 0.72,
-    release: 0.18,
-    brightness: 3200,
-    filterType: "lowpass",
-    q: 0.85,
-    env: 0.4,
-    drive: 0.15,
-    gain: 0.18,
-  },
-  103: {
-    name: "AKWF Bright",
-    samples: [{ path: "assets/pcm/akwf/akwf-0013.wav", root: 38 }],
-    loopSamples: true,
-    attack: 0.002,
-    decay: 0.16,
-    sustain: 0.66,
-    release: 0.16,
-    brightness: 5200,
-    filterType: "lowpass",
-    q: 0.7,
-    env: 0.32,
-    drive: 0.12,
-    gain: 0.16,
-  },
-  104: {
-    name: "AKWF Hollow",
-    samples: [{ path: "assets/pcm/akwf/akwf-0108.wav", root: 38 }],
-    loopSamples: true,
-    attack: 0.004,
-    decay: 0.22,
-    sustain: 0.62,
-    release: 0.28,
-    brightness: 2600,
-    filterType: "bandpass",
-    q: 1.05,
-    env: 0.24,
-    drive: 0.1,
-    gain: 0.17,
-  },
-  105: {
-    name: "AKWF Digital",
-    samples: [{ path: "assets/pcm/akwf/akwf-0120.wav", root: 38 }],
-    loopSamples: true,
-    attack: 0.001,
-    decay: 0.12,
-    sustain: 0.58,
-    release: 0.14,
-    brightness: 6200,
-    filterType: "lowpass",
-    q: 0.95,
-    env: 0.28,
-    drive: 0.18,
-    gain: 0.15,
   },
 };
 
@@ -574,6 +571,131 @@ function writeStoredSynthSnapshots(slots) {
   } catch (error) {
     console.warn("Could not store synth snapshots.", error);
   }
+}
+
+function openUserPcmDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = indexedDB.open(USER_PCM_DB, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(USER_PCM_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open PCM storage"));
+  });
+}
+
+async function saveStoredUserPcm(sample) {
+  const db = await openUserPcmDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(USER_PCM_STORE, "readwrite");
+    const store = transaction.objectStore(USER_PCM_STORE);
+    const id = sample.id || `pcm-${Date.now()}`;
+    const storedSample = { ...sample, id };
+    store.put(storedSample, `sample:${id}`);
+    store.put({ id }, USER_PCM_KEY);
+    transaction.oncomplete = () => {
+      db.close();
+      resolve(storedSample);
+    };
+    transaction.onerror = () => {
+      db.close();
+      reject(transaction.error || new Error("Could not save user PCM"));
+    };
+  });
+}
+
+async function readStoredUserPcm() {
+  const db = await openUserPcmDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(USER_PCM_STORE, "readonly");
+    const store = transaction.objectStore(USER_PCM_STORE);
+    const request = store.get(USER_PCM_KEY);
+    request.onsuccess = () => {
+      const latest = request.result;
+      if (!latest?.id) {
+        resolve(latest?.arrayBuffer ? latest : null);
+        return;
+      }
+      const sampleRequest = store.get(`sample:${latest.id}`);
+      sampleRequest.onsuccess = () => resolve(sampleRequest.result || null);
+      sampleRequest.onerror = () => reject(sampleRequest.error || new Error("Could not read user PCM"));
+    };
+    request.onerror = () => reject(request.error || new Error("Could not read user PCM"));
+    transaction.oncomplete = () => db.close();
+  });
+}
+
+async function listStoredUserPcms() {
+  const db = await openUserPcmDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(USER_PCM_STORE, "readonly");
+    const store = transaction.objectStore(USER_PCM_STORE);
+    const request = store.getAllKeys();
+    request.onsuccess = () => {
+      const sampleKeys = request.result.filter((key) => String(key).startsWith("sample:"));
+      if (!sampleKeys.length) {
+        resolve([]);
+        return;
+      }
+      const samples = [];
+      let pending = sampleKeys.length;
+      sampleKeys.forEach((key) => {
+        const sampleRequest = store.get(key);
+        sampleRequest.onsuccess = () => {
+          if (sampleRequest.result) {
+            const { arrayBuffer, ...metadata } = sampleRequest.result;
+            samples.push(metadata);
+          }
+          pending -= 1;
+          if (pending === 0) {
+            samples.sort((a, b) => String(a.fileName || "").localeCompare(String(b.fileName || "")));
+            resolve(samples);
+          }
+        };
+        sampleRequest.onerror = () => reject(sampleRequest.error || new Error("Could not list user PCM"));
+      });
+    };
+    request.onerror = () => reject(request.error || new Error("Could not list user PCM"));
+    transaction.oncomplete = () => db.close();
+  });
+}
+
+async function readStoredUserPcmById(id) {
+  if (!id) return null;
+  const db = await openUserPcmDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(USER_PCM_STORE, "readonly");
+    const request = transaction.objectStore(USER_PCM_STORE).get(`sample:${id}`);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error || new Error("Could not read user PCM"));
+    transaction.oncomplete = () => db.close();
+  });
+}
+
+async function deleteStoredUserPcm(id) {
+  if (!id) return;
+  const db = await openUserPcmDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(USER_PCM_STORE, "readwrite");
+    const store = transaction.objectStore(USER_PCM_STORE);
+    store.delete(`sample:${id}`);
+    const latestRequest = store.get(USER_PCM_KEY);
+    latestRequest.onsuccess = () => {
+      if (latestRequest.result?.id === id) store.delete(USER_PCM_KEY);
+    };
+    transaction.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      db.close();
+      reject(transaction.error || new Error("Could not delete user PCM"));
+    };
+  });
 }
 
 function makeSaturationCurve(amount = 0) {
@@ -719,11 +841,18 @@ function createSampleVoice(context, destination, note, velocity, preset, sampleB
   gain.connect(destination);
   source.start(now);
   let stopped = false;
+  let pitchBendInitialized = false;
 
   return {
     setPitchBend(semitones = 0, time = context.currentTime) {
+      const targetRate = baseRate * 2 ** (semitones / 12);
       source.playbackRate.cancelScheduledValues(time);
-      source.playbackRate.setTargetAtTime(baseRate * 2 ** (semitones / 12), time, 0.008);
+      if (!pitchBendInitialized || time <= now + 0.02) {
+        source.playbackRate.setValueAtTime(targetRate, time);
+        pitchBendInitialized = true;
+        return;
+      }
+      source.playbackRate.setTargetAtTime(targetRate, time, 0.008);
     },
     setModWheel(amount = 0, time = context.currentTime) {
       const normalized = clamp(amount, 0, 1);
@@ -923,6 +1052,7 @@ export function createSynthModule({
     pitchBendSemitones: 0,
     modWheel: 0,
     userPcmPreset: null,
+    userPcmLibrary: [],
     pcmBuffers: new Map(),
     pcmLoading: new Map(),
     snapshots: readStoredSynthSnapshots(),
@@ -950,6 +1080,8 @@ export function createSynthModule({
   const userPcmInput = root.querySelector(".user-pcm-input");
   const userPcmDropZone = root.querySelector(".pcm-drop-zone");
   const userPcmName = root.querySelector(".user-pcm-name");
+  const userPcmSelect = root.querySelector(".user-pcm-select");
+  const userPcmDeleteButton = root.querySelector(".user-pcm-delete");
   const status = root.querySelector(".midi-status");
   const pianoRoll = root.querySelector(".piano-roll");
   const ruler = root.querySelector(".midi-ruler");
@@ -1006,7 +1138,7 @@ export function createSynthModule({
   }
 
   function generateOctaveOffset() {
-    return Math.max(-2, Math.min(2, Number(generateOctaveSelect?.value || 0)));
+    return Math.max(-4, Math.min(2, Number(generateOctaveSelect?.value || -1)));
   }
 
   function generateDensityAmount() {
@@ -1070,6 +1202,66 @@ export function createSynthModule({
     option.textContent = name;
   }
 
+  function setUserPcmPreset({ fileName, samplePath, buffer }) {
+    state.pcmBuffers.set(samplePath, buffer);
+    state.userPcmPreset = {
+      name: `User PCM: ${fileName}`,
+      samples: [{ path: samplePath, root: 60 }],
+      loopSamples: buffer.duration < 0.25,
+      attack: 0.003,
+      decay: buffer.duration < 0.25 ? 0.12 : 0.42,
+      sustain: buffer.duration < 0.25 ? 0.72 : 0.28,
+      release: buffer.duration < 0.25 ? 0.18 : 0.54,
+      brightness: 5200,
+      filterType: "lowpass",
+      q: 0.55,
+      env: 0.18,
+      gain: buffer.duration < 0.25 ? 0.17 : 0.32,
+    };
+    ensureUserPcmOption(`User PCM: ${fileName.replace(/\.[^.]+$/, "")}`);
+    if (programSelect) programSelect.value = USER_PCM_PROGRAM;
+    if (userPcmName) userPcmName.textContent = fileName;
+  }
+
+  async function refreshUserPcmLibrary(selectedId = "") {
+    try {
+      state.userPcmLibrary = await listStoredUserPcms();
+      if (!userPcmSelect) return;
+      userPcmSelect.innerHTML = "";
+      userPcmSelect.appendChild(new Option(state.userPcmLibrary.length ? "Choose PCM" : "No saved PCM", ""));
+      state.userPcmLibrary.forEach((sample) => {
+        userPcmSelect.appendChild(new Option(sample.fileName || "User PCM", sample.id));
+      });
+      if (selectedId && state.userPcmLibrary.some((sample) => sample.id === selectedId)) {
+        userPcmSelect.value = selectedId;
+      }
+    } catch (error) {
+      console.warn("Could not refresh user PCM library.", error);
+    }
+  }
+
+  async function loadUserPcmRecord(stored, messagePrefix = "Loaded") {
+    if (!stored?.arrayBuffer || !stored.fileName) return null;
+    ensureAudio();
+    const buffer = await state.context.decodeAudioData(stored.arrayBuffer.slice(0));
+    const samplePath = stored.samplePath || `user-pcm:stored:${stored.id || Date.now()}:${stored.fileName}`;
+    setUserPcmPreset({ fileName: stored.fileName, samplePath, buffer });
+    if (userPcmSelect && stored.id) userPcmSelect.value = stored.id;
+    setStatus(`${messagePrefix} User PCM: ${stored.fileName}. Root note: C4.`);
+    return stored;
+  }
+
+  async function restoreUserPcm() {
+    try {
+      await refreshUserPcmLibrary();
+      const stored = await readStoredUserPcm();
+      if (!stored) return;
+      await loadUserPcmRecord(stored, "Restored");
+    } catch (error) {
+      console.warn("Could not restore user PCM.", error);
+    }
+  }
+
   async function loadUserPcmFile(file) {
     if (!file) return;
     if (!file.type.startsWith("audio/") && !/\.(wav|aif|aiff|mp3|ogg|flac)$/i.test(file.name)) {
@@ -1081,29 +1273,52 @@ export function createSynthModule({
     try {
       const arrayBuffer = await file.arrayBuffer();
       const buffer = await state.context.decodeAudioData(arrayBuffer.slice(0));
-      const samplePath = `user-pcm:${Date.now()}:${file.name}`;
-      state.pcmBuffers.set(samplePath, buffer);
-      state.userPcmPreset = {
-        name: `User PCM: ${file.name}`,
-        samples: [{ path: samplePath, root: 60 }],
-        loopSamples: buffer.duration < 0.25,
-        attack: 0.003,
-        decay: buffer.duration < 0.25 ? 0.12 : 0.42,
-        sustain: buffer.duration < 0.25 ? 0.72 : 0.28,
-        release: buffer.duration < 0.25 ? 0.18 : 0.54,
-        brightness: 5200,
-        filterType: "lowpass",
-        q: 0.55,
-        env: 0.18,
-        gain: buffer.duration < 0.25 ? 0.17 : 0.32,
-      };
-      ensureUserPcmOption(`User PCM: ${file.name.replace(/\.[^.]+$/, "")}`);
-      if (programSelect) programSelect.value = USER_PCM_PROGRAM;
-      if (userPcmName) userPcmName.textContent = file.name;
-      setStatus(`${file.name} loaded as User PCM. Root note: C4.`);
+      const sampleId = `pcm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const samplePath = `user-pcm:${sampleId}:${file.name}`;
+      setUserPcmPreset({ fileName: file.name, samplePath, buffer });
+      const storedSample = await saveStoredUserPcm({
+        id: sampleId,
+        fileName: file.name,
+        samplePath,
+        type: file.type || "audio/*",
+        savedAt: new Date().toISOString(),
+        arrayBuffer,
+      });
+      await refreshUserPcmLibrary(storedSample.id);
+      setStatus(`${file.name} loaded and saved as User PCM. Root note: C4.`);
     } catch (error) {
       console.warn("Could not load user PCM.", error);
       setStatus(`User PCM load failed: ${error?.message || "unknown error"}`);
+    }
+  }
+
+  async function loadSelectedUserPcm() {
+    const id = userPcmSelect?.value;
+    if (!id) return;
+    try {
+      const stored = await readStoredUserPcmById(id);
+      if (!stored) return;
+      await saveStoredUserPcm(stored);
+      await loadUserPcmRecord(stored);
+    } catch (error) {
+      console.warn("Could not load selected user PCM.", error);
+      setStatus(`PCM load failed: ${error?.message || "unknown error"}`);
+    }
+  }
+
+  async function deleteSelectedUserPcm() {
+    const id = userPcmSelect?.value;
+    if (!id) return;
+    try {
+      await deleteStoredUserPcm(id);
+      state.userPcmPreset = null;
+      if (programSelect?.value === USER_PCM_PROGRAM) programSelect.value = "0";
+      if (userPcmName) userPcmName.textContent = "Drop WAV/AIFF";
+      await refreshUserPcmLibrary();
+      setStatus("Selected User PCM deleted.");
+    } catch (error) {
+      console.warn("Could not delete selected user PCM.", error);
+      setStatus(`PCM delete failed: ${error?.message || "unknown error"}`);
     }
   }
 
@@ -1690,6 +1905,25 @@ export function createSynthModule({
     renderNotes();
   }
 
+  function resizeSelection(delta) {
+    if (!state.selectedIndices.size) return;
+    state.selectedIndices.forEach((index) => {
+      const event = state.notes[index];
+      if (!event) return;
+      event.duration = Math.max(snapGrid(), event.duration + delta);
+      clampNoteToTimeline(event);
+    });
+    renderNotes();
+  }
+
+  function deleteSelection() {
+    if (!state.selectedIndices.size) return;
+    state.notes = state.notes.filter((_, index) => !state.selectedIndices.has(index));
+    clearSelection();
+    renderNotes();
+    setStatus("Selected MIDI notes deleted.");
+  }
+
   function noteOn(note, velocity) {
     ensureAudio();
     if (shouldPlay()) {
@@ -2060,9 +2294,74 @@ export function createSynthModule({
         : [[0, 1, 3, 4, 6], [0, 2, 3, 5, 7], [0, 2, 4, 5, 7], [1, 2, 4, 6], [0, 3, 5, 6, 7], [0, 2, 3, 6], [1, 3, 4, 7], [0, 1, 4, 7]];
     const motif = choose(motifs);
     const rhythm = choose(rhythmPatterns);
-    const phraseMode = choose(["motif", "answer", "arp", "skip"]);
+    const phraseMode = isBassSound ? choose(["motif", "answer", "skip"]) : choose(["motif", "answer", "arp", "skip", "chords"]);
     const baseOctave = (isBassSound ? 0 : isPadSound ? 3 : 2) + octaveOffset;
     const root = isBassSound ? rootNote : rootNote + 12;
+
+    const chordProgressions = [
+      [0, 5, 3, 4],
+      [0, 3, 4, 5],
+      [0, 4, 5, 3],
+      [5, 3, 0, 4],
+      [0, 2, 5, 4],
+      [0, 5, 6, 4],
+    ];
+    const chordRhythms = [
+      [0],
+      [0, 4],
+      [0, 3, 6],
+      [0, 2, 4, 6],
+      [0, 3, 4, 7],
+      [0, 2, 5],
+    ];
+    const shouldGenerateChords = !isBassSound && (isPadSound || phraseMode === "chords" || chance(0.12 + density * 0.28));
+
+    if (shouldGenerateChords) {
+      const progression = choose(chordProgressions);
+      const chordRhythm = choose(chordRhythms);
+      const chordRoot = rootNote;
+      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset;
+      const chordShape = choose([[0, 2, 4], [0, 2, 4, 6], [0, 3, 4], [0, 2, 5]]);
+      const stepDuration = bar / 8;
+
+      for (let barStart = 0; barStart < phraseLength - grid / 2; barStart += bar) {
+        const barIndex = Math.floor(barStart / bar);
+        const chordDegree = progression[barIndex % progression.length];
+        const inversion = barIndex % 2 === 1 && chance(0.45 + density * 0.25) ? choose([1, 2]) : 0;
+        chordRhythm.forEach((rhythmStep, hitIndex) => {
+          const position = barStart + rhythmStep * stepDuration;
+          if (position >= phraseLength - grid / 2) return;
+          if (hitIndex > 0 && density < 0.45 && chance(0.58 - density)) return;
+          const nextStep = chordRhythm[hitIndex + 1] ?? 8;
+          const rawDuration = Math.max(grid, (nextStep - rhythmStep) * stepDuration * choose([0.72, 0.88, 1]));
+          const duration = Math.min(rawDuration, phraseLength - position);
+          const strongHit = rhythmStep === 0 || rhythmStep === 4;
+          const velocity = strongHit
+            ? Math.round(86 + Math.random() * 20)
+            : Math.round(58 + Math.random() * 24);
+
+          chordShape.forEach((shapeDegree, chordIndex) => {
+            const voicedDegree = chordDegree + shapeDegree + (chordIndex < inversion ? 7 : 0);
+            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0);
+            pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, Math.max(46, velocity - chordIndex * 7), loopStart + position, duration);
+          });
+
+          if (!isPadSound && chance(density * 0.42) && position + grid < phraseLength) {
+            pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + choose([7, 9, 11]), chordOctave, Math.max(50, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+          }
+        });
+      }
+
+      if (phraseNotes.length) {
+        state.notes = phraseNotes;
+        state.selectedIndices.clear();
+        state.selectedIndex = null;
+        sortNotesKeepSelection();
+        renderNotes();
+        setStatus(`Generated ${phraseNotes.length} chord notes in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
+        return;
+      }
+    }
 
     for (let position = 0; position < phraseLength - grid / 2; position += grid) {
       const stepIndex = Math.round(position / grid);
@@ -2268,13 +2567,29 @@ export function createSynthModule({
       userPcmDropZone.classList.remove("is-dragging");
       loadUserPcmFile(event.dataTransfer?.files?.[0]);
     });
+    userPcmSelect?.addEventListener("change", loadSelectedUserPcm);
+    userPcmDeleteButton?.addEventListener("click", deleteSelectedUserPcm);
     loadPcmPreset(preset());
+    restoreUserPcm();
     window.addEventListener("keydown", (event) => {
       if (!state.selectedIndices.size) return;
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
       if (event.target?.matches?.("input, select, textarea")) return;
+      if (event.key === "Backspace" || event.key === "Delete") {
+        event.preventDefault();
+        deleteSelection();
+        return;
+      }
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
       event.preventDefault();
       const step = snapGrid() * (event.shiftKey ? 4 : 1);
+      if (event.shiftKey && event.key === "ArrowRight") {
+        resizeSelection(snapGrid());
+        return;
+      }
+      if (event.shiftKey && event.key === "ArrowLeft") {
+        resizeSelection(-snapGrid());
+        return;
+      }
       if (event.key === "ArrowLeft") nudgeSelection({ time: -step });
       if (event.key === "ArrowRight") nudgeSelection({ time: step });
       if (event.key === "ArrowUp") nudgeSelection({ pitch: event.shiftKey ? 12 : 1 });
@@ -2287,6 +2602,14 @@ export function createSynthModule({
     play: startPlayback,
     playSynced: startSyncedPlayback,
     clockStep,
+    resetMute: () => {
+      performanceState.muted = false;
+      updatePerformanceButtons();
+    },
+    resetSolo: () => {
+      performanceState.solo = false;
+      updatePerformanceButtons();
+    },
     silence: () => {
       stopActiveVoicesHard();
       stopPlaybackVoices();

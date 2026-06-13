@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js";
-import { createBassModule } from "./modules/bass-module.js";
-import { createKitStorage } from "./modules/kit-storage.js";
-import { createMixModule } from "./modules/mix-module.js";
-import { createSequencer } from "./modules/sequencer.js";
-import { createSynthModule } from "./modules/synth-module.js";
+import { createAudioEngine } from "./modules/audio-engine.js?v=pcmlibrary1";
+import { createBassModule } from "./modules/bass-module.js?v=pcmlibrary1";
+import { createKitStorage } from "./modules/kit-storage.js?v=pcmlibrary1";
+import { createMixModule } from "./modules/mix-module.js?v=pcmlibrary1";
+import { createSequencer } from "./modules/sequencer.js?v=pcmlibrary1";
+import { createSynthModule } from "./modules/synth-module.js?v=pcmlibrary1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -78,11 +78,39 @@ const kitExportButton = document.querySelector("#kitExportButton");
 const kitImportButton = document.querySelector("#kitImportButton");
 const kitImportInput = document.querySelector("#kitImportInput");
 const kitStatus = document.querySelector("#kitStatus");
+const muteResetButton = document.querySelector("#muteResetButton");
+const soloResetButton = document.querySelector("#soloResetButton");
 const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
 const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
 
 const mixModule = createMixModule({ root: document.querySelector("#mixModule") });
+
+function flashResetButton(button) {
+  button?.classList.add("is-confirmed");
+  window.setTimeout(() => button?.classList.remove("is-confirmed"), 260);
+}
+
+function resetAllMutes() {
+  sequencer.resetMute?.();
+  bassModule.resetMute?.();
+  synthModule.resetMute?.();
+  window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+  flashResetButton(muteResetButton);
+  setKitStatus("All mute states cleared.");
+}
+
+function resetAllSolos() {
+  sequencer.resetSolo?.();
+  bassModule.resetSolo?.();
+  synthModule.resetSolo?.();
+  window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+  flashResetButton(soloResetButton);
+  setKitStatus("All solo states cleared.");
+}
+
+muteResetButton?.addEventListener("click", resetAllMutes);
+soloResetButton?.addEventListener("click", resetAllSolos);
 
 function setKitStatus(message) {
   if (kitStatus) kitStatus.textContent = message;
