@@ -7,6 +7,8 @@ const TRACK_SNAPSHOT_STORAGE_KEY = "marquis-mpc-track-snapshots";
 const GLOBAL_DRUM_SNAPSHOT_STORAGE_KEY = "marquis-mpc-global-drum-snapshots";
 const TRIPLETS_PER_BEAT = 3;
 const NORMAL_STEPS_PER_BEAT = 4;
+const SCHEDULER_LOOKAHEAD_MS = 25;
+const SCHEDULER_AHEAD_SECONDS = 0.12;
 
 function readStoredTrackSnapshots() {
   try {
@@ -394,6 +396,7 @@ export function createSequencer({
   stepPageButtons,
   rulerSteps,
   audioEngine,
+  shouldPlay = () => true,
   onStep,
   onPlay,
   onStop,
@@ -422,6 +425,8 @@ export function createSequencer({
     visiblePage: 0,
     globalSnapshots: readStoredGlobalDrumSnapshots(),
     timer: null,
+    nextStepTime: 0,
+    uiTimers: [],
     playing: false,
   };
   let paintState = null;
@@ -986,16 +991,16 @@ export function createSequencer({
     paintPlayhead();
   }
 
-  function paintPlayhead() {
+  function paintPlayhead(stepIndex = state.step) {
     document.querySelectorAll(".step.is-current").forEach((step) => step.classList.remove("is-current"));
     document.querySelectorAll(".triplet-step.is-current").forEach((step) => step.classList.remove("is-current"));
     state.tracks.forEach((track) => {
-      const localStep = trackStep(state.step, track);
+      const localStep = trackStep(stepIndex, track);
       document.querySelectorAll(`.track-row[data-track="${track.id}"] .step[data-step="${localStep}"]`).forEach((step) => {
         step.classList.add("is-current");
       });
-      if (state.step % NORMAL_STEPS_PER_BEAT === 0) {
-        const localTripletStart = tripletStep(state.step, track);
+      if (stepIndex % NORMAL_STEPS_PER_BEAT === 0) {
+        const localTripletStart = tripletStep(stepIndex, track);
         for (let offset = 0; offset < TRIPLETS_PER_BEAT; offset += 1) {
           document.querySelectorAll(`.track-row[data-track="${track.id}"] .triplet-step[data-triplet-step="${localTripletStart + offset}"]`).forEach((step) => {
             step.classList.add("is-current");
@@ -1005,104 +1010,125 @@ export function createSequencer({
     });
   }
 
-  function tick() {
+  function scheduleStep(stepIndex, loopCount, scheduledTime) {
     const hasSolo = state.tracks.some((track) => track.solo);
     const currentStepMs = stepMs(Number(bpmInput.value || 120));
-    const swingDelay = swingDelaySeconds(state.step, currentStepMs / 1000, swingSelect?.value);
-    if (state.step === 48) {
+    const scheduleLead = Math.max(0, scheduledTime - audio.context.currentTime);
+    const swingDelay = swingDelaySeconds(stepIndex, currentStepMs / 1000, swingSelect?.value);
+    if (stepIndex === 48) {
       const autoFillEvery = autoFillSelect?.value === "off" ? 0 : Number(autoFillSelect?.value || 0);
-      if (autoFillEvery && (state.loopCount + 1) % autoFillEvery === 0) {
+      if (autoFillEvery && (loopCount + 1) % autoFillEvery === 0) {
         applyGeneratedFill();
       }
     }
-    state.tracks.forEach((track) => {
-      if (hasSolo && !track.solo) return;
-      if (!hasSolo && track.muted) return;
-      const localStep = trackStep(state.step, track);
-      if (track.activeSteps.has(localStep) && track.id === 4) {
-        const params = track.stepParams[localStep];
-        const ratchet = normalizeRatchet(params.ratchet);
-        const mode = normalizeRatchetMode(params.ratchetMode);
-        for (let hit = 0; hit < ratchet; hit += 1) {
-          const hatDrift = 2 ** (((Math.random() * 0.36) - 0.18) / 12);
-          audio.trigger(track.buffer, track.level / Math.sqrt(ratchet), {
-            delay: swingDelay + ratchetDelaySeconds(hit, ratchet, currentStepMs / 1000, mode),
-            playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
-          });
-        }
-      } else if (track.activeSteps.has(localStep) && track.id === 2) {
-        const params = track.stepParams[localStep];
-        const roll = normalizeSnareRoll(params.snareRoll);
-        const velocity = normalizeVelocity(params.velocity);
-        if (roll > 1) {
-          for (let hit = 0; hit < roll; hit += 1) {
-            audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity), {
-              delay: swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
-              playbackRate: 2 ** (((hit / Math.max(1, roll - 1)) * 0.9 - 0.35) / 12),
+    if (shouldPlay()) {
+      state.tracks.forEach((track) => {
+        if (hasSolo && !track.solo) return;
+        if (!hasSolo && track.muted) return;
+        const localStep = trackStep(stepIndex, track);
+        if (track.activeSteps.has(localStep) && track.id === 4) {
+          const params = track.stepParams[localStep];
+          const ratchet = normalizeRatchet(params.ratchet);
+          const mode = normalizeRatchetMode(params.ratchetMode);
+          for (let hit = 0; hit < ratchet; hit += 1) {
+            const hatDrift = 2 ** (((Math.random() * 0.36) - 0.18) / 12);
+            audio.trigger(track.buffer, track.level / Math.sqrt(ratchet), {
+              delay: scheduleLead + swingDelay + ratchetDelaySeconds(hit, ratchet, currentStepMs / 1000, mode),
+              playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
+            });
+          }
+        } else if (track.activeSteps.has(localStep) && track.id === 2) {
+          const params = track.stepParams[localStep];
+          const roll = normalizeSnareRoll(params.snareRoll);
+          const velocity = normalizeVelocity(params.velocity);
+          if (roll > 1) {
+            for (let hit = 0; hit < roll; hit += 1) {
+              audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity), {
+                delay: scheduleLead + swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
+                playbackRate: 2 ** (((hit / Math.max(1, roll - 1)) * 0.9 - 0.35) / 12),
+                timeHumanize: false,
+              });
+            }
+          } else if (normalizeFlam(params.flam)) {
+            audio.trigger(track.buffer, track.level * 0.62 * velocity, {
+              delay: scheduleLead + swingDelay,
+              playbackRate: 2 ** ((normalizePitch(params.pitch) - 0.7) / 12),
+              timeHumanize: false,
+            });
+            audio.trigger(track.buffer, track.level * velocity, {
+              delay: scheduleLead + swingDelay + flamDelaySeconds(currentStepMs / 1000),
+              playbackRate: 2 ** ((normalizePitch(params.pitch) + 0.35) / 12),
+              timeHumanize: false,
+            });
+          } else {
+            audio.trigger(track.buffer, track.level * velocity, {
+              delay: scheduleLead + swingDelay,
+              playbackRate: pitchRate(params.pitch),
               timeHumanize: false,
             });
           }
-        } else if (normalizeFlam(params.flam)) {
-          audio.trigger(track.buffer, track.level * 0.62 * velocity, {
-            delay: swingDelay,
-            playbackRate: 2 ** ((normalizePitch(params.pitch) - 0.7) / 12),
-            timeHumanize: false,
-          });
-          audio.trigger(track.buffer, track.level * velocity, {
-            delay: swingDelay + flamDelaySeconds(currentStepMs / 1000),
-            playbackRate: 2 ** ((normalizePitch(params.pitch) + 0.35) / 12),
-            timeHumanize: false,
-          });
-        } else {
-          audio.trigger(track.buffer, track.level * velocity, {
-            delay: swingDelay,
-            playbackRate: pitchRate(params.pitch),
-            timeHumanize: false,
+        } else if (track.activeSteps.has(localStep)) {
+          audio.trigger(track.buffer, track.level, {
+            delay: scheduleLead + swingDelay,
+            timeHumanize: track.id > 3,
           });
         }
-      } else if (track.activeSteps.has(localStep)) {
-        audio.trigger(track.buffer, track.level, {
-          delay: swingDelay,
-          timeHumanize: track.id > 3,
-        });
-      }
-      if (state.step % NORMAL_STEPS_PER_BEAT === 0) {
-        const beatSeconds = (currentStepMs / 1000) * NORMAL_STEPS_PER_BEAT;
-        const params = track.stepParams[localStep] || { pitch: 0 };
-        for (let offset = 0; offset < TRIPLETS_PER_BEAT; offset += 1) {
-          const localTriplet = tripletStep(state.step, track, offset);
-          if (!track.tripletSteps.has(localTriplet)) continue;
-          audio.trigger(track.buffer, track.level * 0.92, {
-            delay: (beatSeconds / TRIPLETS_PER_BEAT) * offset,
-            playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
-          });
+        if (stepIndex % NORMAL_STEPS_PER_BEAT === 0) {
+          const beatSeconds = (currentStepMs / 1000) * NORMAL_STEPS_PER_BEAT;
+          const params = track.stepParams[localStep] || { pitch: 0 };
+          for (let offset = 0; offset < TRIPLETS_PER_BEAT; offset += 1) {
+            const localTriplet = tripletStep(stepIndex, track, offset);
+            if (!track.tripletSteps.has(localTriplet)) continue;
+            audio.trigger(track.buffer, track.level * 0.92, {
+              delay: scheduleLead + (beatSeconds / TRIPLETS_PER_BEAT) * offset,
+              playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
+            });
+          }
         }
-      }
-    });
-    onStep?.(state.step, {
-      absoluteStep: state.loopCount * STEP_COUNT + state.step,
-      delay: swingDelay,
+      });
+    }
+    onStep?.(stepIndex, {
+      absoluteStep: loopCount * STEP_COUNT + stepIndex,
+      delay: scheduleLead + swingDelay,
+      scheduledTime,
       stepSeconds: currentStepMs / 1000,
     });
-    paintPlayhead();
+    const paintTimer = window.setTimeout(() => paintPlayhead(stepIndex), Math.max(0, scheduleLead * 1000));
+    state.uiTimers.push(paintTimer);
+  }
+
+  function advanceStep(stepSeconds) {
+    state.nextStepTime += stepSeconds;
     state.step = (state.step + 1) % STEP_COUNT;
     if (state.step === 0) state.loopCount += 1;
-    state.timer = window.setTimeout(tick, currentStepMs);
+  }
+
+  function schedulerTick() {
+    if (!state.playing) return;
+    while (state.nextStepTime < audio.context.currentTime + SCHEDULER_AHEAD_SECONDS) {
+      const currentStepMs = stepMs(Number(bpmInput.value || 120));
+      scheduleStep(state.step, state.loopCount, state.nextStepTime);
+      advanceStep(currentStepMs / 1000);
+    }
   }
 
   function play() {
     if (state.playing) return;
     audio.resume();
     state.playing = true;
+    state.nextStepTime = audio.context.currentTime + 0.035;
     playButton.textContent = "Playing";
     onPlay?.();
-    tick();
+    schedulerTick();
+    state.timer = window.setInterval(schedulerTick, SCHEDULER_LOOKAHEAD_MS);
   }
 
   function stop() {
     state.playing = false;
-    window.clearTimeout(state.timer);
+    window.clearInterval(state.timer);
     state.timer = null;
+    state.uiTimers.forEach((timer) => window.clearTimeout(timer));
+    state.uiTimers = [];
     state.step = 0;
     state.loopCount = 0;
     playButton.textContent = "Play";

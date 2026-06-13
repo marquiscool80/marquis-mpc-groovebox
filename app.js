@@ -6,17 +6,40 @@ import { createSequencer } from "./modules/sequencer.js";
 import { createSynthModule } from "./modules/synth-module.js";
 
 const audioEngine = createAudioEngine();
+const modulePerformance = {
+  bass: { muted: false, solo: false },
+  synth: { muted: false, solo: false },
+};
+
+function hasModuleSolo() {
+  return modulePerformance.bass.solo || modulePerformance.synth.solo;
+}
+
+function moduleCanPlay(name) {
+  const moduleState = modulePerformance[name];
+  if (!moduleState || moduleState.muted) return false;
+  return !hasModuleSolo() || moduleState.solo;
+}
 
 const bassModule = createBassModule({
   root: document.querySelector("#bassModule"),
   bpmInput: document.querySelector("#bpmInput"),
   audioContext: audioEngine.context,
+  performanceState: modulePerformance.bass,
+  shouldPlay: () => moduleCanPlay("bass"),
 });
 
 const synthModule = createSynthModule({
   root: document.querySelector("#synthModule"),
   audioContext: audioEngine.context,
   bpmInput: document.querySelector("#bpmInput"),
+  performanceState: modulePerformance.synth,
+  shouldPlay: () => moduleCanPlay("synth"),
+});
+
+window.addEventListener("moduleperformancechange", () => {
+  if (!moduleCanPlay("bass")) bassModule.silence?.();
+  if (!moduleCanPlay("synth")) synthModule.silence?.();
 });
 
 const sequencer = createSequencer({
@@ -31,6 +54,7 @@ const sequencer = createSequencer({
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),
   audioEngine,
+  shouldPlay: () => !hasModuleSolo(),
   onStep: (step, options) => {
     bassModule.triggerStep(step, options);
     synthModule.clockStep(step, options);

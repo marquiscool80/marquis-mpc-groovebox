@@ -2,6 +2,7 @@ const LOW_NOTE = 36;
 const HIGH_NOTE = 84;
 const PPQ_STEPS = 64;
 const BEATS_PER_BAR = 4;
+const SYNTH_SNAPSHOT_STORAGE_KEY = "marquis-mpc-synth-snapshots";
 const SCALES = {
   minor: [0, 2, 3, 5, 7, 8, 10],
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -97,6 +98,28 @@ function selectionSignature(notes, selectedIndices) {
     .join("|");
 }
 
+function normalizeSnapshotSlots(slots) {
+  return Array.from({ length: 8 }, (_, index) => slots?.[index] || null);
+}
+
+function readStoredSynthSnapshots() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SYNTH_SNAPSHOT_STORAGE_KEY) || "[]");
+    return Array.isArray(stored) ? normalizeSnapshotSlots(stored) : normalizeSnapshotSlots([]);
+  } catch (error) {
+    console.warn("Could not read synth snapshots.", error);
+    return normalizeSnapshotSlots([]);
+  }
+}
+
+function writeStoredSynthSnapshots(slots) {
+  try {
+    localStorage.setItem(SYNTH_SNAPSHOT_STORAGE_KEY, JSON.stringify(normalizeSnapshotSlots(slots)));
+  } catch (error) {
+    console.warn("Could not store synth snapshots.", error);
+  }
+}
+
 function createVoice(context, destination, note, velocity, preset) {
   const now = context.currentTime;
   const oscillator = context.createOscillator();
@@ -135,7 +158,13 @@ function createVoice(context, destination, note, velocity, preset) {
   };
 }
 
-export function createSynthModule({ root, audioContext, bpmInput }) {
+export function createSynthModule({
+  root,
+  audioContext,
+  bpmInput,
+  performanceState = { muted: false, solo: false },
+  shouldPlay = () => true,
+}) {
   if (!root) return { init() {} };
 
   const state = {
@@ -162,6 +191,7 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
     clockLoopPosition: 0,
     clockUpdatedAt: 0,
     clockStepSeconds: 0,
+    snapshots: readStoredSynthSnapshots(),
   };
 
   const connectButton = root.querySelector(".midi-connect");
@@ -172,6 +202,8 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
   const clearButton = root.querySelector(".midi-clear");
   const generateButton = root.querySelector(".midi-generate");
   const quantizeButton = root.querySelector(".midi-quantize");
+  const muteButton = root.querySelector(".synth-mute");
+  const soloButton = root.querySelector(".synth-solo");
   const inputSelect = root.querySelector(".midi-input-select");
   const programSelect = root.querySelector(".gm-program");
   const status = root.querySelector(".midi-status");
@@ -196,6 +228,7 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
   const clipEnd = root.querySelector(".midi-clip-end");
   const clipLoopStart = root.querySelector(".midi-clip-loop-start");
   const clipLength = root.querySelector(".midi-clip-length");
+  const snapshotRoot = root.querySelector(".synth-snapshots");
 
   function ensureAudio() {
     if (!state.context) state.context = new AudioContext();
@@ -220,6 +253,59 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
 
   function setStatus(message) {
     if (status) status.textContent = message;
+  }
+
+  function updatePerformanceButtons() {
+    muteButton?.classList.toggle("is-active", Boolean(performanceState.muted));
+    soloButton?.classList.toggle("is-active", Boolean(performanceState.solo));
+    muteButton?.setAttribute("aria-pressed", String(Boolean(performanceState.muted)));
+    soloButton?.setAttribute("aria-pressed", String(Boolean(performanceState.solo)));
+    root.classList.toggle("is-muted", Boolean(performanceState.muted));
+    root.classList.toggle("is-solo", Boolean(performanceState.solo));
+  }
+
+  function createSynthSnapshot() {
+    return {
+      controls: {
+        bars: barsInput?.value || "8",
+        loopStart: loopStartInput?.value || "1",
+        loopEnd: loopEndInput?.value || "3",
+        snap: snapSelect?.value || "16",
+        zoom: zoomSelect?.value || "1.5",
+        vzoom: vzoomSelect?.value || "1",
+        program: programSelect?.value || "0",
+      },
+      notes: state.notes.map((event) => ({
+        note: clamp(Number(event.note), LOW_NOTE, HIGH_NOTE),
+        velocity: clamp(Number(event.velocity || 100), 1, 127),
+        start: Math.max(0, Number(event.start || 0)),
+        duration: Math.max(0.01, Number(event.duration || snapGrid())),
+      })),
+    };
+  }
+
+  function applySynthSnapshot(snapshot) {
+    if (!snapshot) return;
+    const controls = snapshot.controls || {};
+    if (barsInput) barsInput.value = controls.bars || "8";
+    if (loopStartInput) loopStartInput.value = controls.loopStart || "1";
+    if (loopEndInput) loopEndInput.value = controls.loopEnd || "3";
+    if (snapSelect) snapSelect.value = controls.snap || "16";
+    if (zoomSelect) zoomSelect.value = controls.zoom || "1.5";
+    if (vzoomSelect) vzoomSelect.value = controls.vzoom || "1";
+    if (programSelect) programSelect.value = controls.program || "0";
+    clampLoopControls();
+    updateZoom();
+    state.notes = (snapshot.notes || []).map((event) => clampNoteToTimeline({
+      note: clamp(Number(event.note || 60), LOW_NOTE, HIGH_NOTE),
+      velocity: clamp(Number(event.velocity || 100), 1, 127),
+      start: Math.max(0, Number(event.start || 0)),
+      duration: Math.max(snapGrid(), Number(event.duration || snapGrid())),
+    }));
+    clearSelection();
+    renderNotes();
+    if (state.playing) resyncAfterTimelineChange();
+    setStatus(`Loaded synth snapshot with ${state.notes.length} notes.`);
   }
 
   function snapGrid() {
@@ -466,6 +552,38 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
     }
   }
 
+  function renderSnapshots() {
+    if (!snapshotRoot) return;
+    snapshotRoot.innerHTML = "";
+    state.snapshots.forEach((snapshot, slotIndex) => {
+      const button = document.createElement("button");
+      button.className = `snapshot-slot${snapshot ? " is-saved" : ""}`;
+      button.type = "button";
+      button.textContent = String(slotIndex + 1);
+      button.title = snapshot
+        ? `Load synth snapshot ${slotIndex + 1}. Shift-click overwrites. Alt-click clears.`
+        : `Save synth snapshot ${slotIndex + 1}`;
+      button.addEventListener("click", (event) => {
+        if (event.altKey) {
+          state.snapshots[slotIndex] = null;
+          writeStoredSynthSnapshots(state.snapshots);
+          renderSnapshots();
+          setStatus(`Synth snapshot ${slotIndex + 1} cleared.`);
+          return;
+        }
+        if (!state.snapshots[slotIndex] || event.shiftKey) {
+          state.snapshots[slotIndex] = createSynthSnapshot();
+          writeStoredSynthSnapshots(state.snapshots);
+          renderSnapshots();
+          setStatus(`Synth snapshot ${slotIndex + 1} saved.`);
+          return;
+        }
+        applySynthSnapshot(state.snapshots[slotIndex]);
+      });
+      snapshotRoot.appendChild(button);
+    });
+  }
+
   function renderNotes() {
     if (!pianoRoll || !notesList) return;
     pianoRoll.innerHTML = "";
@@ -700,10 +818,12 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
 
   function noteOn(note, velocity) {
     ensureAudio();
-    const voice = createVoice(state.context, state.context.destination, note, velocity, preset());
-    const voices = state.activeVoices.get(note) || [];
-    voices.push(voice);
-    state.activeVoices.set(note, voices);
+    if (shouldPlay()) {
+      const voice = createVoice(state.context, state.context.destination, note, velocity, preset());
+      const voices = state.activeVoices.get(note) || [];
+      voices.push(voice);
+      state.activeVoices.set(note, voices);
+    }
     if (state.recording) {
       const activeEvents = state.activeNotes.get(note) || [];
       activeEvents.push({
@@ -857,6 +977,7 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
       .forEach((event) => {
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || state.playbackCycle !== cycle) return;
+          if (!shouldPlay()) return;
           const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, preset());
           state.playbackVoices.add(voice);
           const clippedDuration = Math.min(event.duration, loopEnd - Math.max(event.start, loopStart));
@@ -933,8 +1054,15 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
     const stepPosition = loopStart + ((absoluteStep * stepSeconds) % loopLength);
     const windowStart = stepPosition;
     const windowEnd = stepPosition + stepSeconds;
-    state.clockLoopPosition = stepPosition;
-    state.clockUpdatedAt = state.context.currentTime;
+    const scheduledTime = Number(options.scheduledTime || state.context.currentTime);
+    const clockUpdateDelay = Math.max(0, scheduledTime - state.context.currentTime);
+    const clockTimer = window.setTimeout(() => {
+      if (!state.playing || !state.externalSync) return;
+      state.clockLoopPosition = stepPosition;
+      state.clockUpdatedAt = scheduledTime;
+      state.clockStepSeconds = stepSeconds;
+    }, clockUpdateDelay * 1000);
+    state.playbackTimers.push(clockTimer);
     state.clockStepSeconds = stepSeconds;
 
     state.notes
@@ -945,6 +1073,7 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
         const duration = Math.max(snapGrid() * 0.5, Math.min(event.duration, loopEnd - event.start));
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || !state.externalSync) return;
+          if (!shouldPlay()) return;
           const voice = createVoice(state.context, state.context.destination, event.note, event.velocity, preset());
           state.playbackVoices.add(voice);
           const noteOffTimer = window.setTimeout(() => {
@@ -1059,8 +1188,24 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
   function init() {
     clampLoopControls();
     updateZoom();
+    updatePerformanceButtons();
     renderKeyboard();
+    renderSnapshots();
     renderNotes();
+    muteButton?.addEventListener("click", () => {
+      performanceState.muted = !performanceState.muted;
+      if (performanceState.muted) {
+        stopActiveVoicesHard();
+        stopPlaybackVoices();
+      }
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
+    soloButton?.addEventListener("click", () => {
+      performanceState.solo = !performanceState.solo;
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
     toolButtons.forEach((button) => {
       button.addEventListener("click", () => setTool(button.dataset.tool));
     });
@@ -1175,6 +1320,10 @@ export function createSynthModule({ root, audioContext, bpmInput }) {
     play: startPlayback,
     playSynced: startSyncedPlayback,
     clockStep,
+    silence: () => {
+      stopActiveVoicesHard();
+      stopPlaybackVoices();
+    },
     stop: stopPlayback,
     isPlaying: () => state.playing,
     hasNotes: () => state.notes.length > 0,

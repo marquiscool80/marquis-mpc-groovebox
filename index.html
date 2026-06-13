@@ -210,7 +210,12 @@
           </div>
           <div class="bass-pattern" aria-label="Bass pattern steps"></div>
           <div class="module-actions">
+            <div class="module-switches" aria-label="Bass mute and solo">
+              <button class="module-toggle mute-toggle bass-mute" type="button" aria-pressed="false" title="Mute bass">M</button>
+              <button class="module-toggle solo-toggle bass-solo" type="button" aria-pressed="false" title="Solo bass">S</button>
+            </div>
             <button class="module-action bass-generate" type="button">Gen Bass</button>
+            <button class="module-action bass-cutoff-draw" type="button" aria-pressed="false">Cutoff Draw</button>
             <button class="module-action bass-clear" type="button">Clear</button>
           </div>
           <div class="bass-chain-panel" aria-label="Bass snapshot chain">
@@ -361,9 +366,14 @@
           <div class="midi-status">MIDI not connected.</div>
           <div class="midi-notes-list" aria-label="Recorded MIDI events"></div>
           <div class="module-actions">
+            <div class="module-switches" aria-label="Synth mute and solo">
+              <button class="module-toggle mute-toggle synth-mute" type="button" aria-pressed="false" title="Mute synth">M</button>
+              <button class="module-toggle solo-toggle synth-solo" type="button" aria-pressed="false" title="Solo synth">S</button>
+            </div>
             <button class="module-action midi-generate" type="button">Gen MIDI</button>
             <button class="module-action midi-quantize" type="button">Quantize</button>
           </div>
+          <div class="synth-snapshots track-snapshots" aria-label="Synth snapshots"></div>
         </article>
       </section>
 

@@ -124,6 +124,7 @@ function defaultPattern() {
     tune: 0,
     tie: false,
     accent: index % 8 === 0,
+    cutoff: null,
   }));
 }
 
@@ -149,6 +150,7 @@ function generatedPattern(scaleName = "minor") {
     tune: 0,
     tie: false,
     accent: false,
+    cutoff: null,
   }));
   const templates = [
     [0, 3, 6, 8, 11, 14],
@@ -241,7 +243,13 @@ function tiedStepCount(pattern, startIndex) {
   return count;
 }
 
-export function createBassModule({ root, bpmInput, audioContext }) {
+export function createBassModule({
+  root,
+  bpmInput,
+  audioContext,
+  performanceState = { muted: false, solo: false },
+  shouldPlay = () => true,
+}) {
   if (!root) return { init() {} };
 
   const state = {
@@ -257,11 +265,13 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     loopCount: 0,
     chainPosition: -1,
     chainSlots: [],
+    cutoffDraw: false,
     playing: false,
     pattern: defaultPattern(),
     snapshots: readStoredBassSnapshots(),
   };
   let tuneDrag = null;
+  let cutoffDrag = null;
 
   const patternRoot = root.querySelector(".bass-pattern");
   const rootSelect = root.querySelector(".bass-root");
@@ -280,12 +290,24 @@ export function createBassModule({ root, bpmInput, audioContext }) {
   const glideInput = root.querySelector(".bass-glide");
   const lfoRateInput = root.querySelector(".bass-lfo-rate");
   const lfoAmountInput = root.querySelector(".bass-lfo-amount");
+  const muteButton = root.querySelector(".bass-mute");
+  const soloButton = root.querySelector(".bass-solo");
   const generateButton = root.querySelector(".bass-generate");
+  const cutoffDrawButton = root.querySelector(".bass-cutoff-draw");
   const clearButton = root.querySelector(".bass-clear");
   const snapshotRoot = root.querySelector(".bass-snapshots");
   const chainRateSelect = root.querySelector(".bass-chain-rate");
   const chainSourcesRoot = root.querySelector(".bass-chain-sources");
   const chainSlotsRoot = root.querySelector(".bass-chain-slots");
+
+  function updatePerformanceButtons() {
+    muteButton?.classList.toggle("is-active", Boolean(performanceState.muted));
+    soloButton?.classList.toggle("is-active", Boolean(performanceState.solo));
+    muteButton?.setAttribute("aria-pressed", String(Boolean(performanceState.muted)));
+    soloButton?.setAttribute("aria-pressed", String(Boolean(performanceState.solo)));
+    root.classList.toggle("is-muted", Boolean(performanceState.muted));
+    root.classList.toggle("is-solo", Boolean(performanceState.solo));
+  }
 
   function createBassSnapshot() {
     return {
@@ -306,6 +328,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
         glide: glideInput?.value || "34",
         lfoRate: lfoRateInput?.value || "24",
         lfoAmount: lfoAmountInput?.value || "0",
+        cutoffDraw: state.cutoffDraw ? "1" : "0",
       },
       pattern: state.pattern.map((step) => ({
         active: Boolean(step.active),
@@ -313,6 +336,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
         tune: normalizeTune(step.tune),
         tie: Boolean(step.tie),
         accent: Boolean(step.accent),
+        cutoff: Number.isFinite(Number(step.cutoff)) ? Math.max(0, Math.min(100, Math.round(Number(step.cutoff)))) : null,
       })),
     };
   }
@@ -336,6 +360,9 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     if (glideInput) glideInput.value = controls.glide || "34";
     if (lfoRateInput) lfoRateInput.value = controls.lfoRate || "24";
     if (lfoAmountInput) lfoAmountInput.value = controls.lfoAmount || "0";
+    state.cutoffDraw = controls.cutoffDraw === "1";
+    cutoffDrawButton?.classList.toggle("is-active", state.cutoffDraw);
+    cutoffDrawButton?.setAttribute("aria-pressed", String(state.cutoffDraw));
     state.pattern = Array.from({ length: STEP_COUNT }, (_, index) => {
       const step = snapshot.pattern?.[index] || {};
       return {
@@ -344,6 +371,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
         tune: normalizeTune(step.tune),
         tie: Boolean(step.tie),
         accent: Boolean(step.accent),
+        cutoff: Number.isFinite(Number(step.cutoff)) ? Math.max(0, Math.min(100, Math.round(Number(step.cutoff)))) : null,
       };
     });
     renderPattern();
@@ -364,6 +392,21 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     state.output.connect(state.audioContext.destination);
   }
 
+  function drawCutoffFromPointer(event) {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest?.(".bass-step");
+    if (!target || !patternRoot?.contains(target)) return;
+    const index = Number(target.dataset.step);
+    const step = state.pattern[index];
+    if (!step) return;
+    const rect = target.getBoundingClientRect();
+    const amount = Math.round((1 - Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)))) * 100);
+    step.cutoff = amount;
+    step.active = true;
+    target.dataset.cutoff = String(amount);
+    target.style.setProperty("--cutoff-level", `${amount}%`);
+    target.classList.add("is-active");
+  }
+
   function renderPattern() {
     if (!patternRoot) return;
     patternRoot.innerHTML = "";
@@ -376,10 +419,23 @@ export function createBassModule({ root, bpmInput, audioContext }) {
       button.dataset.tune = String(normalizeTune(step.tune));
       button.dataset.tuneLabel = tuneLabel(step.tune);
       button.dataset.tie = String(Boolean(step.tie));
-      button.title = "Click toggles step. Drag up/down changes tune. Shift-click toggles tie. Alt-click toggles accent.";
+      button.dataset.cutoff = Number.isFinite(Number(step.cutoff)) ? String(Math.round(Number(step.cutoff))) : "";
+      button.title = state.cutoffDraw
+        ? "Cutoff Draw: drag up/down draws filter cutoff. Alt-click clears cutoff value."
+        : "Click toggles step. Drag up/down changes tune. Shift-click toggles tie. Alt-click toggles accent.";
       button.textContent = step.active ? String(clampDegree(step.degree, scaleSelect?.value) + 1) : "";
       button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
+        if (state.cutoffDraw) {
+          if (event.altKey) {
+            step.cutoff = null;
+            renderPattern();
+            return;
+          }
+          cutoffDrag = { pointerId: event.pointerId };
+          drawCutoffFromPointer(event);
+          return;
+        }
         if (event.shiftKey) {
           step.tie = !step.tie;
           step.active = true;
@@ -421,6 +477,9 @@ export function createBassModule({ root, bpmInput, audioContext }) {
         tuneDrag = null;
         renderPattern();
       });
+      if (Number.isFinite(Number(step.cutoff))) {
+        button.style.setProperty("--cutoff-level", `${Math.round(Number(step.cutoff))}%`);
+      }
       patternRoot.appendChild(button);
     });
   }
@@ -580,6 +639,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
 
   function triggerBass(step, delay = 0) {
     if (!step?.active) return;
+    if (!shouldPlay()) return;
     ensureAudio();
     if (state.audioContext.state === "suspended") state.audioContext.resume();
 
@@ -594,6 +654,9 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     const level = normalizedInput(levelInput, 0.62);
     const sub = normalizedInput(subInput, 0.38);
     const cutoff = normalizedInput(cutoffInput, 0.46);
+    const stepCutoffValue = Number(step.cutoff);
+    const hasStepCutoff = state.cutoffDraw && Number.isFinite(stepCutoffValue);
+    const effectiveCutoff = hasStepCutoff ? Math.max(0, Math.min(1, stepCutoffValue / 100)) : cutoff;
     const hpf = normalizedInput(hpfInput, 0.18);
     const resonance = normalizedInput(resonanceInput, 0.42);
     const attack = 0.002 + normalizedInput(attackInput, 0) * 0.18;
@@ -601,7 +664,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     const driveAmount = normalizedInput(driveInput, 0.24);
     const accent = step.accent ? 1.28 : 1;
     const ms20 = model === "ms20";
-    const baseCutoff = expRange(cutoff, ms20 ? 72 : model === "acid303" ? 110 : 85, ms20 ? 3200 : model === "acid303" ? 5200 : 2800);
+    const baseCutoff = expRange(effectiveCutoff, ms20 ? 72 : model === "acid303" ? 110 : 85, ms20 ? 3200 : model === "acid303" ? 5200 : 2800);
     const peakCutoff = Math.min(
       model === "acid303" ? 9200 : ms20 ? 7600 : 6800,
       baseCutoff * (step.accent ? (model === "acid303" ? 5.4 : ms20 ? 4.8 : 3.2) : (model === "acid303" ? 3.4 : ms20 ? 2.9 : 1.9)),
@@ -610,7 +673,7 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     const frequency = midiToFrequency(note);
     const glide = normalizedInput(glideInput, 0.34);
     const lfoRate = 0.15 + normalizedInput(lfoRateInput, 0.24) * 11.85;
-    const lfoAmount = normalizedInput(lfoAmountInput, 0);
+    const lfoAmount = state.cutoffDraw ? 0 : normalizedInput(lfoAmountInput, 0);
     const isLegato = state.lastFrequency && startAt - state.lastTriggerTime < Math.max(0.07, decay * 0.92);
     const glideTime = isLegato ? 0.018 + glide * 0.18 : 0;
     const startFrequency = isLegato ? state.lastFrequency : frequency;
@@ -816,12 +879,45 @@ export function createBassModule({ root, bpmInput, audioContext }) {
     reset();
   }
 
+  function stopActiveBass() {
+    if (!state.activeSource || !state.audioContext) return;
+    try {
+      const now = state.audioContext.currentTime;
+      state.activeGain?.gain.cancelScheduledValues(now);
+      state.activeGain?.gain.setValueAtTime(Math.max(0.0001, state.activeGain.gain.value || 1), now);
+      state.activeGain?.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
+      state.activeSource.stop(now + 0.024);
+    } catch (error) {
+      // Source may already have ended.
+    }
+    state.activeSource = null;
+    state.activeGain = null;
+  }
+
   function init() {
+    updatePerformanceButtons();
+    muteButton?.addEventListener("click", () => {
+      performanceState.muted = !performanceState.muted;
+      if (performanceState.muted) stopActiveBass();
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
+    soloButton?.addEventListener("click", () => {
+      performanceState.solo = !performanceState.solo;
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
     renderPattern();
     renderSnapshots();
     renderChainSlots();
     generateButton?.addEventListener("click", () => {
       state.pattern = generatedPattern(scaleSelect?.value);
+      renderPattern();
+    });
+    cutoffDrawButton?.addEventListener("click", () => {
+      state.cutoffDraw = !state.cutoffDraw;
+      cutoffDrawButton.classList.toggle("is-active", state.cutoffDraw);
+      cutoffDrawButton.setAttribute("aria-pressed", String(state.cutoffDraw));
       renderPattern();
     });
     scaleSelect?.addEventListener("change", () => {
@@ -838,13 +934,22 @@ export function createBassModule({ root, bpmInput, audioContext }) {
         accent: false,
         tie: false,
         tune: 0,
+        cutoff: null,
       }));
       renderPattern();
     });
     window.addEventListener("pointerup", () => {
       tuneDrag = null;
+      if (cutoffDrag) {
+        cutoffDrag = null;
+        renderPattern();
+      }
+    });
+    window.addEventListener("pointermove", (event) => {
+      if (!cutoffDrag || cutoffDrag.pointerId !== event.pointerId || event.buttons !== 1) return;
+      drawCutoffFromPointer(event);
     });
   }
 
-  return { init, loadSnapshotSlot, play, reset, stop, triggerStep };
+  return { init, loadSnapshotSlot, play, reset, silence: stopActiveBass, stop, triggerStep };
 }
