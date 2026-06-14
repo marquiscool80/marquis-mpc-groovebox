@@ -1,18 +1,19 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=mcsq01fast7";
-import { createBassModule } from "./modules/bass-module.js?v=mcsq01fast7";
-import { createKitStorage } from "./modules/kit-storage.js?v=mcsq01fast7";
-import { createMixModule } from "./modules/mix-module.js?v=mcsq01fast7";
-import { createSequencer } from "./modules/sequencer.js?v=mcsq01fast7";
-import { createSynthModule } from "./modules/synth-module.js?v=mcsq01fast7";
+import { createAudioEngine } from "./modules/audio-engine.js?v=drum-filter4";
+import { createBassModule } from "./modules/bass-module.js?v=drum-filter4";
+import { createKitStorage } from "./modules/kit-storage.js?v=drum-filter4";
+import { createMixModule } from "./modules/mix-module.js?v=drum-filter4";
+import { createSequencer } from "./modules/sequencer.js?v=drum-filter4";
+import { createSynthModule } from "./modules/synth-module.js?v=drum-filter4";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
+  drums: { muted: false, solo: false },
   bass: { muted: false, solo: false },
   synth: { muted: false, solo: false },
 };
 
 function hasModuleSolo() {
-  return modulePerformance.bass.solo || modulePerformance.synth.solo;
+  return modulePerformance.drums.solo || modulePerformance.bass.solo || modulePerformance.synth.solo;
 }
 
 function moduleCanPlay(name) {
@@ -39,6 +40,7 @@ const synthModule = createSynthModule({
 });
 
 window.addEventListener("moduleperformancechange", () => {
+  if (!moduleCanPlay("drums")) sequencer.silence?.();
   if (!moduleCanPlay("bass")) bassModule.silence?.();
   if (!moduleCanPlay("synth")) synthModule.silence?.();
 });
@@ -55,7 +57,8 @@ const sequencer = createSequencer({
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),
   audioEngine,
-  shouldPlay: () => !hasModuleSolo(),
+  performanceState: modulePerformance.drums,
+  shouldPlay: () => moduleCanPlay("drums"),
   onStep: (step, options) => {
     bassModule.triggerStep(step, options);
     synthModule.clockStep(step, options);
@@ -89,6 +92,8 @@ const projectStatus = document.querySelector("#projectStatus");
 const muteResetButton = document.querySelector("#muteResetButton");
 const soloResetButton = document.querySelector("#soloResetButton");
 const uiModeButton = document.querySelector("#uiModeButton");
+const drumCutoffInput = document.querySelector("#drumCutoffInput");
+const drumCutoffValue = document.querySelector("#drumCutoffValue");
 const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
 const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
@@ -96,6 +101,25 @@ let kitDirectoryHandle = null;
 const UI_MODE_STORAGE_KEY = "marquis-mpc-ui-mode";
 
 const mixModule = createMixModule({ root: document.querySelector("#mixModule") });
+
+function drumCutoffFrequency(value) {
+  const normalized = Math.max(0, Math.min(100, Number(value || 0))) / 100;
+  return 220 * (20000 / 220) ** normalized;
+}
+
+function formatDrumCutoff(value) {
+  const frequency = drumCutoffFrequency(value);
+  if (frequency >= 10000) return `${Math.round(frequency / 1000)}k`;
+  if (frequency >= 1000) return `${(frequency / 1000).toFixed(1)}k`;
+  return `${Math.round(frequency)}`;
+}
+
+function updateDrumCutoff(value) {
+  const normalized = Math.max(0, Math.min(100, Number(value || 0)));
+  audioEngine.setDrumCutoff?.(normalized);
+  drumCutoffValue.textContent = formatDrumCutoff(normalized);
+  drumCutoffInput?.style.setProperty("--fader-fill", `${normalized}%`);
+}
 
 function flashResetButton(button) {
   button?.classList.add("is-confirmed");
@@ -266,6 +290,8 @@ async function loadProject(name) {
   await sequencer.loadKit(project.drums);
   bassModule.loadSnapshot?.(project.bass);
   synthModule.loadSnapshot?.(project.synth);
+  sequencer.resetMute?.();
+  sequencer.resetSolo?.();
   bassModule.resetMute?.();
   bassModule.resetSolo?.();
   synthModule.resetMute?.();
@@ -612,6 +638,8 @@ kitLoadButton?.addEventListener("click", async () => {
 });
 
 initUiMode();
+updateDrumCutoff(drumCutoffInput?.value || 100);
+drumCutoffInput?.addEventListener("input", () => updateDrumCutoff(drumCutoffInput.value));
 sequencer.init();
 bassModule.init();
 synthModule.init();

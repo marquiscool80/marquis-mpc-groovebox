@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=mcsq01fast7">
+    <link rel="stylesheet" href="style.css?v=drum-filter4">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -64,9 +64,32 @@
       </header>
 
       <nav class="module-nav" aria-label="Module navigation">
-        <button class="module-nav-button is-active" type="button" data-target-page="drumsPage">Drums</button>
-        <button class="module-nav-button" type="button" data-target-page="bassPage">Bass</button>
-        <button class="module-nav-button" type="button" data-target-page="synthPage">Synth</button>
+        <label class="drum-cutoff-control" title="Global lowpass cutoff for the drum module">
+          <span>Drum Cut</span>
+          <input id="drumCutoffInput" type="range" min="0" max="100" value="100" aria-label="Drum filter cutoff">
+          <output id="drumCutoffValue">20k</output>
+        </label>
+        <div class="module-nav-item">
+          <button class="module-nav-button is-active" type="button" data-target-page="drumsPage">Drums</button>
+          <div class="module-nav-switches" aria-label="Drums mute and solo">
+            <button class="module-toggle mute-toggle drums-mute" type="button" aria-pressed="false" title="Mute drums">M</button>
+            <button class="module-toggle solo-toggle drums-solo" type="button" aria-pressed="false" title="Solo drums">S</button>
+          </div>
+        </div>
+        <div class="module-nav-item">
+          <button class="module-nav-button" type="button" data-target-page="bassPage">Bass</button>
+          <div class="module-nav-switches" aria-label="Bass mute and solo">
+            <button class="module-toggle mute-toggle bass-mute" type="button" aria-pressed="false" title="Mute bass">M</button>
+            <button class="module-toggle solo-toggle bass-solo" type="button" aria-pressed="false" title="Solo bass">S</button>
+          </div>
+        </div>
+        <div class="module-nav-item">
+          <button class="module-nav-button" type="button" data-target-page="synthPage">Synth</button>
+          <div class="module-nav-switches" aria-label="Synth mute and solo">
+            <button class="module-toggle mute-toggle synth-mute" type="button" aria-pressed="false" title="Mute synth">M</button>
+            <button class="module-toggle solo-toggle synth-solo" type="button" aria-pressed="false" title="Solo synth">S</button>
+          </div>
+        </div>
         <button class="module-nav-button" type="button" data-target-page="mixPage">Mix</button>
       </nav>
 
@@ -241,10 +264,6 @@
           </div>
           <div class="bass-pattern" aria-label="Bass pattern steps"></div>
           <div class="module-actions">
-            <div class="module-switches" aria-label="Bass mute and solo">
-              <button class="module-toggle mute-toggle bass-mute" type="button" aria-pressed="false" title="Mute bass">M</button>
-              <button class="module-toggle solo-toggle bass-solo" type="button" aria-pressed="false" title="Solo bass">S</button>
-            </div>
             <button class="module-action bass-generate" type="button">Gen Bass</button>
             <label class="module-inline-control bass-generate-mode">
               <span>Gen Mode</span>
@@ -437,16 +456,6 @@
             </label>
             <button class="module-action user-pcm-delete" type="button">Delete PCM</button>
           </div>
-          <div class="midi-inspector">
-            <span>Selected</span>
-            <strong class="midi-selected-note">None</strong>
-            <span>Start</span>
-            <strong class="midi-selected-start">--</strong>
-            <span>Length</span>
-            <strong class="midi-selected-length">--</strong>
-            <span>Velocity</span>
-            <strong class="midi-selected-velocity">--</strong>
-          </div>
           <div class="synth-fx-rack" aria-label="Synth effects">
             <label>
               <span>Blackhole</span>
@@ -527,10 +536,6 @@
           <div class="midi-status">MIDI not connected.</div>
           <div class="midi-notes-list" aria-label="Recorded MIDI events"></div>
           <div class="module-actions">
-            <div class="module-switches" aria-label="Synth mute and solo">
-              <button class="module-toggle mute-toggle synth-mute" type="button" aria-pressed="false" title="Mute synth">M</button>
-              <button class="module-toggle solo-toggle synth-solo" type="button" aria-pressed="false" title="Solo synth">S</button>
-            </div>
             <button class="module-action midi-generate" type="button">Gen MIDI</button>
             <label class="module-inline-control">
               <span>Oct</span>
@@ -545,6 +550,43 @@
               </select>
             </label>
             <button class="module-action midi-quantize" type="button">Quantize</button>
+          </div>
+          <div class="midi-transform-panel" aria-label="MIDI transform tools">
+            <label>
+              <span>Chord</span>
+              <select class="midi-chord-type">
+                <option value="auto" selected>Auto</option>
+                <option value="triad">Triad</option>
+                <option value="seventh">7th</option>
+                <option value="sus">Sus</option>
+                <option value="add9">Add9</option>
+              </select>
+            </label>
+            <label>
+              <span>Inv</span>
+              <select class="midi-chord-inversion">
+                <option value="0" selected>Root</option>
+                <option value="1">1st</option>
+                <option value="2">2nd</option>
+                <option value="3">3rd</option>
+              </select>
+            </label>
+            <button class="module-action midi-force-chord" type="button">Force Chord</button>
+            <label>
+              <span>Groove</span>
+              <select class="midi-groove-template">
+                <option value="mpc" selected>MPC Push</option>
+                <option value="swing16">16 Swing</option>
+                <option value="laidback">Laid Back</option>
+                <option value="broken">Broken</option>
+                <option value="triplet">Triplet Lean</option>
+              </select>
+            </label>
+            <label>
+              <span>Amt</span>
+              <input class="midi-groove-amount" type="range" min="0" max="100" value="55">
+            </label>
+            <button class="module-action midi-apply-groove" type="button">Apply Groove</button>
           </div>
           <div class="synth-snapshots track-snapshots" aria-label="Synth snapshots"></div>
         </article>
@@ -562,6 +604,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=mcsq01fast7"></script>
+    <script type="module" src="app.js?v=drum-filter4"></script>
   </body>
 </html>

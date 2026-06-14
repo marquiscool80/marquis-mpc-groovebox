@@ -291,8 +291,8 @@ export function createBassModule({
   const glideInput = root.querySelector(".bass-glide");
   const lfoRateInput = root.querySelector(".bass-lfo-rate");
   const lfoAmountInput = root.querySelector(".bass-lfo-amount");
-  const muteButton = root.querySelector(".bass-mute");
-  const soloButton = root.querySelector(".bass-solo");
+  const muteButton = document.querySelector(".bass-mute");
+  const soloButton = document.querySelector(".bass-solo");
   const generateButton = root.querySelector(".bass-generate");
   const cutoffDrawButton = root.querySelector(".bass-cutoff-draw");
   const clearButton = root.querySelector(".bass-clear");

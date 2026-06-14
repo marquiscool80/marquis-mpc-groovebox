@@ -1221,11 +1221,17 @@ export function createSynthModule({
   const clearButton = root.querySelector(".midi-clear");
   const generateButton = root.querySelector(".midi-generate");
   const quantizeButton = root.querySelector(".midi-quantize");
-  const muteButton = root.querySelector(".synth-mute");
-  const soloButton = root.querySelector(".synth-solo");
+  const forceChordButton = root.querySelector(".midi-force-chord");
+  const applyGrooveButton = root.querySelector(".midi-apply-groove");
+  const muteButton = document.querySelector(".synth-mute");
+  const soloButton = document.querySelector(".synth-solo");
   const inputSelect = root.querySelector(".midi-input-select");
   const programSelect = root.querySelector(".gm-program");
   const generateOctaveSelect = root.querySelector(".midi-generate-octave");
+  const chordTypeSelect = root.querySelector(".midi-chord-type");
+  const chordInversionSelect = root.querySelector(".midi-chord-inversion");
+  const grooveTemplateSelect = root.querySelector(".midi-groove-template");
+  const grooveAmountInput = root.querySelector(".midi-groove-amount");
   const synthLevelInput = root.querySelector(".synth-level");
   const synthCutoffInput = root.querySelector(".synth-cutoff");
   const synthResonanceInput = root.querySelector(".synth-resonance");
@@ -2585,6 +2591,139 @@ export function createSynthModule({
     return pasteClipboard(maxEnd);
   }
 
+  function nearestScaleDegreeForNote(note, rootNote, intervals) {
+    let bestDegree = 0;
+    let bestDistance = Infinity;
+    const scaleSize = intervals.length;
+    for (let degree = -scaleSize * 3; degree <= scaleSize * 5; degree += 1) {
+      const pitch = scaleNote(rootNote, intervals, degree, 0);
+      const distance = Math.abs(pitch - note);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestDegree = degree;
+      }
+    }
+    return bestDegree;
+  }
+
+  function chordShapeForTransform(type, scaleName, density = 0.64) {
+    if (type === "triad") return [0, 2, 4];
+    if (type === "seventh") return [0, 2, 4, 6];
+    if (type === "sus") return [0, 3, 4];
+    if (type === "add9") return [0, 2, 4, 8];
+    return harmonyVoicing(0, scaleName, { density, isPad: true }).shape.slice(0, 4);
+  }
+
+  function chordPitchesFromSource(sourceNote, rootNote, intervals, shape, inversion) {
+    const scaleSize = intervals.length;
+    const sourceDegree = nearestScaleDegreeForNote(sourceNote, rootNote, intervals);
+    const rotated = shape.map((offset, index) => {
+      const moved = index < inversion ? offset + scaleSize : offset;
+      return sourceDegree + moved;
+    });
+    const pitches = rotated.map((degree) => {
+      let pitch = scaleNote(rootNote, intervals, degree, 0);
+      while (pitch < sourceNote - 7) pitch += 12;
+      while (pitch > sourceNote + 17) pitch -= 12;
+      return clamp(pitch, LOW_NOTE, HIGH_NOTE);
+    });
+    return [...new Set(pitches)].sort((a, b) => a - b);
+  }
+
+  function forceSelectionToChord() {
+    const selectedEntries = [...state.selectedIndices]
+      .map((index) => ({ index, event: state.notes[index] }))
+      .filter((item) => item.event)
+      .sort((a, b) => a.event.start - b.event.start || a.event.note - b.event.note);
+    if (!selectedEntries.length) {
+      setStatus("Select MIDI notes before forcing chords.");
+      return;
+    }
+    const { rootNote, scaleName, intervals } = harmonicContext();
+    const shape = chordShapeForTransform(chordTypeSelect?.value || "auto", scaleName, generateDensityAmount());
+    const inversion = clamp(Math.round(Number(chordInversionSelect?.value || 0)), 0, Math.max(0, shape.length - 1));
+    const selectedIndexes = new Set(selectedEntries.map((item) => item.index));
+    const grouped = new Map();
+    selectedEntries.forEach(({ event }) => {
+      const key = String(snapTime(event.start, snapGrid()));
+      const current = grouped.get(key);
+      if (!current) {
+        grouped.set(key, { ...event, start: snapTime(event.start, snapGrid()) });
+        return;
+      }
+      current.note = Math.min(current.note, event.note);
+      current.velocity = Math.max(current.velocity || 0, event.velocity || 0);
+      current.duration = Math.max(current.duration || snapGrid(), event.duration || snapGrid());
+    });
+    const chordEvents = [];
+    [...grouped.values()].forEach((event) => {
+      const duration = Math.max(snapGrid(), event.duration);
+      const pitches = chordPitchesFromSource(event.note, rootNote, intervals, shape, inversion);
+      pitches.forEach((note, chordIndex) => {
+        chordEvents.push(clampNoteToTimeline({
+          note,
+          velocity: clamp(Math.round((event.velocity || 96) - chordIndex * 7), 38, 127),
+          start: snapTime(event.start, snapGrid()),
+          duration,
+        }));
+      });
+    });
+    state.notes = state.notes.filter((_, index) => !selectedIndexes.has(index));
+    const insertedKeys = [];
+    chordEvents.forEach((event) => {
+      state.notes.push(event);
+      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}`);
+    });
+    sortNotesKeepSelection();
+    selectInsertedNotes(insertedKeys);
+    renderNotes();
+    if (state.playing) resyncAfterTimelineChange();
+    setStatus(`Forced ${grouped.size} selected onset${grouped.size === 1 ? "" : "s"} into ${shape.length}-note chord voicings.`);
+  }
+
+  function grooveOffsetForStep(template, stepIndex, grid) {
+    const barStep = stepIndex % 16;
+    if (template === "swing16") return barStep % 2 === 1 ? grid * 0.28 : 0;
+    if (template === "laidback") return [2, 3, 6, 7, 10, 11, 14, 15].includes(barStep) ? grid * 0.18 : grid * 0.04;
+    if (template === "broken") return [3, 7, 11, 15].includes(barStep) ? -grid * 0.16 : [5, 9, 13].includes(barStep) ? grid * 0.14 : 0;
+    if (template === "triplet") return barStep % 4 === 1 ? grid * 0.18 : barStep % 4 === 2 ? -grid * 0.1 : 0;
+    return barStep % 2 === 1 ? grid * 0.16 : [4, 8, 12].includes(barStep) ? -grid * 0.035 : 0;
+  }
+
+  function grooveVelocityForStep(template, stepIndex, baseVelocity, amount) {
+    const barStep = stepIndex % 16;
+    let accent = 0;
+    if ([0, 4, 8, 12].includes(barStep)) accent = 12;
+    if ([3, 7, 11, 15].includes(barStep)) accent = template === "broken" ? -18 : -9;
+    if (template === "laidback" && [2, 6, 10, 14].includes(barStep)) accent -= 8;
+    if (template === "triplet" && barStep % 3 === 0) accent += 6;
+    return clamp(Math.round(baseVelocity + accent * amount), 1, 127);
+  }
+
+  function applyGrooveToSelection() {
+    const selectedEntries = [...state.selectedIndices]
+      .map((index) => ({ index, event: state.notes[index] }))
+      .filter((item) => item.event);
+    if (!selectedEntries.length) {
+      setStatus("Select MIDI notes before applying groove.");
+      return;
+    }
+    const template = grooveTemplateSelect?.value || "mpc";
+    const amount = clamp(Number(grooveAmountInput?.value || 55) / 100, 0, 1);
+    const grid = snapGrid();
+    selectedEntries.forEach(({ event }) => {
+      const stepIndex = Math.round(event.start / grid);
+      const quantizedStart = snapTime(event.start, grid);
+      event.start = clamp(quantizedStart + grooveOffsetForStep(template, stepIndex, grid) * amount, 0, timelineLength() - grid);
+      event.velocity = grooveVelocityForStep(template, stepIndex, event.velocity || 96, amount);
+      clampNoteToTimeline(event);
+    });
+    sortNotesKeepSelection();
+    renderNotes();
+    if (state.playing) resyncAfterTimelineChange();
+    setStatus(`Applied ${template} groove to ${selectedEntries.length} selected MIDI note${selectedEntries.length === 1 ? "" : "s"}.`);
+  }
+
   function noteOn(note, velocity) {
     ensureAudio();
     if (shouldPlay()) {
@@ -3424,6 +3563,8 @@ export function createSynthModule({
     });
     generateButton?.addEventListener("click", generateMidiPhrase);
     quantizeButton?.addEventListener("click", quantizeNotes);
+    forceChordButton?.addEventListener("click", forceSelectionToChord);
+    applyGrooveButton?.addEventListener("click", applyGrooveToSelection);
     [barsInput, loopStartInput, loopEndInput, snapSelect, bpmInput].forEach((control) => {
       control?.addEventListener("change", () => {
         clampLoopControls();

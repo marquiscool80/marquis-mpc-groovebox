@@ -3,6 +3,11 @@ import { createDrumSynth } from "./drum-synth.js";
 export function createAudioEngine() {
   const context = new AudioContext();
   const synth = createDrumSynth(context);
+  const drumFilter = context.createBiquadFilter();
+  drumFilter.type = "lowpass";
+  drumFilter.frequency.value = 20000;
+  drumFilter.Q.value = 0.72;
+  drumFilter.connect(context.destination);
 
   async function decodeFile(file) {
     const data = await file.arrayBuffer();
@@ -38,7 +43,7 @@ export function createAudioEngine() {
       lastNode = filter;
     }
     lastNode.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(drumFilter);
     const startAt = context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift);
     if (attack > 0.0005) {
       gain.gain.setValueAtTime(0.0001, startAt);
@@ -168,12 +173,21 @@ export function createAudioEngine() {
     };
   }
 
+  function setDrumCutoff(value) {
+    const normalized = Math.max(0, Math.min(100, Number(value || 0))) / 100;
+    const frequency = 220 * (20000 / 220) ** normalized;
+    const now = context.currentTime;
+    drumFilter.frequency.cancelScheduledValues(now);
+    drumFilter.frequency.setTargetAtTime(frequency, now, 0.018);
+  }
+
   return {
     bufferInfo,
     context,
     decodeFile,
     deserializeBuffer,
     generateDrum: synth.generate,
+    setDrumCutoff,
     serializeBuffer,
     trigger,
     resume: () => context.resume(),

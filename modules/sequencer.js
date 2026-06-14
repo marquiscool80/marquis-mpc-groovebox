@@ -560,12 +560,15 @@ export function createSequencer({
   stepPageButtons,
   rulerSteps,
   audioEngine,
+  performanceState = { muted: false, solo: false },
   shouldPlay = () => true,
   onStep,
   onPlay,
   onStop,
 }) {
   const audio = audioEngine;
+  const muteButton = document.querySelector(".drums-mute");
+  const soloButton = document.querySelector(".drums-solo");
   const storedTrackSnapshots = readStoredTrackSnapshots();
   const state = {
     tracks: TRACKS.map((track) => ({
@@ -591,6 +594,7 @@ export function createSequencer({
     globalSnapshots: readStoredGlobalDrumSnapshots(),
     timer: null,
     nextStepTime: 0,
+    activeVoices: [],
     openHatVoices: [],
     uiTimers: [],
     playing: false,
@@ -799,9 +803,10 @@ export function createSequencer({
 
       const drop = document.createElement("label");
       drop.className = "sample-drop";
+      drop.title = track.fileName === "drop sample" ? "Drop sample" : track.fileName;
       drop.innerHTML = `
         <input type="file" accept="audio/*">
-        <span>${track.fileName === "drop sample" ? "drop<br>sample" : track.fileName}</span>
+        <span>${track.fileName === "drop sample" ? "drop<br>sample" : ""}</span>
       `;
 
       const sampleTools = document.createElement("div");
@@ -1251,7 +1256,8 @@ export function createSequencer({
         onFile: async (file) => {
           track.buffer = await audio.decodeFile(file);
           track.fileName = file.name;
-          drop.querySelector("span").textContent = file.name;
+          drop.title = file.name;
+          drop.querySelector("span").textContent = "";
           row.classList.add("has-sample");
         },
       });
@@ -1260,7 +1266,8 @@ export function createSequencer({
         event.preventDefault();
         track.buffer = null;
         track.fileName = "drop sample";
-        drop.querySelector("span").textContent = track.fileName;
+        drop.title = "Drop sample";
+        drop.querySelector("span").innerHTML = "drop<br>sample";
         row.classList.remove("has-sample");
       });
     });
@@ -1366,7 +1373,7 @@ export function createSequencer({
           const velocity = normalizeVelocity(params.velocity);
           for (let hit = 0; hit < ratchet; hit += 1) {
             const hatDrift = 2 ** (((Math.random() * 0.36) - 0.18) / 12);
-            audio.trigger(track.buffer, (track.level * velocity) / Math.sqrt(ratchet), {
+            triggerDrum(track.buffer, (track.level * velocity) / Math.sqrt(ratchet), {
               delay: scheduleLead + swingDelay + ratchetDelaySeconds(hit, ratchet, currentStepMs / 1000, mode),
               playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
             });
@@ -1374,7 +1381,7 @@ export function createSequencer({
         } else if (track.activeSteps.has(localStep) && track.id === 5) {
           const params = track.stepParams[localStep];
           const velocity = normalizeVelocity(params.velocity);
-          const voice = audio.trigger(track.buffer, track.level * velocity, {
+          const voice = triggerDrum(track.buffer, track.level * velocity, {
             delay: scheduleLead + swingDelay,
             timeHumanize: true,
             onended: () => {
@@ -1389,7 +1396,7 @@ export function createSequencer({
           if (roll > 1) {
             for (let hit = 0; hit < roll; hit += 1) {
               const rollHumanize = snareRollHumanize(hit, roll, currentStepMs / 1000, velocity);
-              audio.trigger(track.buffer, track.level * snareRollVelocity(hit, roll, velocity) * rollHumanize.levelTrim, {
+              triggerDrum(track.buffer, track.level * snareRollVelocity(hit, roll, velocity) * rollHumanize.levelTrim, {
                 delay: scheduleLead + swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
                 playbackRate: pitchRate(params.pitch) * rollHumanize.playbackRate,
                 sampleOffset: rollHumanize.sampleOffset,
@@ -1402,12 +1409,12 @@ export function createSequencer({
               });
             }
           } else if (normalizeFlam(params.flam)) {
-            audio.trigger(track.buffer, track.level * 0.62 * velocity, {
+            triggerDrum(track.buffer, track.level * 0.62 * velocity, {
               delay: scheduleLead + swingDelay,
               playbackRate: 2 ** ((normalizePitch(params.pitch) - 0.7) / 12),
               timeHumanize: false,
             });
-            audio.trigger(track.buffer, track.level * velocity, {
+            triggerDrum(track.buffer, track.level * velocity, {
               delay: scheduleLead + swingDelay + flamDelaySeconds(currentStepMs / 1000),
               playbackRate: 2 ** ((normalizePitch(params.pitch) + 0.35) / 12),
               timeHumanize: false,
@@ -1420,7 +1427,7 @@ export function createSequencer({
             const fastRepeat = track.activeSteps.has(previousStep) || track.activeSteps.has(previousTwoStep);
             const repeatContinues = track.activeSteps.has(nextStep) || track.activeSteps.has(nextTwoStep);
             const repeatHumanize = fastRepeat ? snareFastRepeatHumanize(currentStepMs / 1000, velocity, repeatContinues, state.snareRepeatFx) : null;
-            audio.trigger(track.buffer, track.level * velocity * (repeatHumanize?.levelTrim || 1), {
+            triggerDrum(track.buffer, track.level * velocity * (repeatHumanize?.levelTrim || 1), {
               delay: scheduleLead + swingDelay,
               playbackRate: pitchRate(params.pitch) * (repeatHumanize?.playbackRate || 1),
               sampleOffset: repeatHumanize?.sampleOffset || 0,
@@ -1435,7 +1442,7 @@ export function createSequencer({
         } else if (track.activeSteps.has(localStep)) {
           const params = track.stepParams[localStep];
           const velocity = track.id === 1 || track.id === 3 ? normalizeVelocity(params.velocity) : 1;
-          audio.trigger(track.buffer, track.level * velocity, {
+          triggerDrum(track.buffer, track.level * velocity, {
             delay: scheduleLead + swingDelay,
             timeHumanize: track.id > 3,
           });
@@ -1453,7 +1460,7 @@ export function createSequencer({
             }
             if (track.id === 4) chokeOpenHat(tripletDelay);
             if (track.id === 5) {
-              const voice = audio.trigger(track.buffer, track.level * 0.92 * normalizeVelocity(params.velocity), {
+              const voice = triggerDrum(track.buffer, track.level * 0.92 * normalizeVelocity(params.velocity), {
                 delay: tripletDelay,
                 playbackRate: 1,
                 onended: () => {
@@ -1462,7 +1469,7 @@ export function createSequencer({
               });
               if (voice) state.openHatVoices.push(voice);
             } else {
-              audio.trigger(track.buffer, track.level * 0.92 * (track.id === 4 ? normalizeVelocity(params.velocity) : 1), {
+              triggerDrum(track.buffer, track.level * 0.92 * (track.id === 4 ? normalizeVelocity(params.velocity) : 1), {
                 delay: tripletDelay,
                 playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
               });
@@ -1507,6 +1514,38 @@ export function createSequencer({
     state.timer = window.setInterval(schedulerTick, SCHEDULER_LOOKAHEAD_MS);
   }
 
+  function triggerDrum(buffer, level, options = {}) {
+    const onended = options.onended;
+    let voice = null;
+    voice = audio.trigger(buffer, level, {
+      ...options,
+      onended: () => {
+        state.activeVoices = state.activeVoices.filter((item) => item !== voice);
+        onended?.();
+      },
+    });
+    if (voice) state.activeVoices.push(voice);
+    return voice;
+  }
+
+  function updatePerformanceButtons() {
+    muteButton?.classList.toggle("is-active", Boolean(performanceState.muted));
+    soloButton?.classList.toggle("is-active", Boolean(performanceState.solo));
+    muteButton?.classList.toggle("is-muted", Boolean(performanceState.muted));
+    soloButton?.classList.toggle("is-solo", Boolean(performanceState.solo));
+    muteButton?.setAttribute("aria-pressed", String(Boolean(performanceState.muted)));
+    soloButton?.setAttribute("aria-pressed", String(Boolean(performanceState.solo)));
+    trackList?.classList.toggle("is-muted", Boolean(performanceState.muted));
+    trackList?.classList.toggle("is-solo", Boolean(performanceState.solo));
+  }
+
+  function silence() {
+    state.activeVoices.forEach((voice) => voice.stop?.(audio.context.currentTime, 0.008));
+    state.activeVoices = [];
+    state.openHatVoices.forEach((voice) => voice.stop?.(audio.context.currentTime, 0.006));
+    state.openHatVoices = [];
+  }
+
   function stop() {
     state.playing = false;
     window.clearInterval(state.timer);
@@ -1515,8 +1554,7 @@ export function createSequencer({
     state.uiTimers = [];
     state.step = 0;
     state.loopCount = 0;
-    state.openHatVoices.forEach((voice) => voice.stop?.(audio.context.currentTime, 0.006));
-    state.openHatVoices = [];
+    silence();
     playButton.textContent = "Play";
     onStop?.();
     document.querySelectorAll(".step.is-current").forEach((step) => step.classList.remove("is-current"));
@@ -1526,6 +1564,18 @@ export function createSequencer({
   function init() {
     render();
     renderGlobalSnapshots();
+    updatePerformanceButtons();
+    muteButton?.addEventListener("click", () => {
+      performanceState.muted = !performanceState.muted;
+      if (performanceState.muted) silence();
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
+    soloButton?.addEventListener("click", () => {
+      performanceState.solo = !performanceState.solo;
+      updatePerformanceButtons();
+      window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+    });
     autoFillSelect?.addEventListener("change", () => {
       if (autoFillSelect.value === "off") clearAllGeneratedFills();
     });
@@ -1608,20 +1658,24 @@ export function createSequencer({
   }
 
   function resetMute() {
+    performanceState.muted = false;
     state.tracks.forEach((track) => {
       track.muted = false;
     });
+    updatePerformanceButtons();
     render();
     paintPlayhead();
   }
 
   function resetSolo() {
+    performanceState.solo = false;
     state.tracks.forEach((track) => {
       track.solo = false;
     });
+    updatePerformanceButtons();
     render();
     paintPlayhead();
   }
 
-  return { getKit, init, loadKit, play, resetMute, resetSolo, stop };
+  return { getKit, init, loadKit, play, resetMute, resetSolo, silence, stop };
 }
