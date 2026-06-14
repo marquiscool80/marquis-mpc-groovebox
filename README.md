@@ -1,4 +1,4 @@
-# Marquis MPC Groovebox
+# MC-SQ01 Prototype
 
 Prototype for a browser-based groovebox controller with MPC Software or hardware MPC as the sound and sequencing core.
 

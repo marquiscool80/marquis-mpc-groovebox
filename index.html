@@ -3,56 +3,64 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Marquis MPC Groovebox</title>
-    <link rel="stylesheet" href="style.css?v=clapvel1">
+    <title>MC-SQ01 Prototype</title>
+    <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
+    <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
+    <link rel="stylesheet" href="style.css?v=mcsq01fast7">
   </head>
-  <body>
+  <body data-ui-mode="logic">
     <main class="app-shell">
       <header class="machine-header">
         <div>
           <p class="eyebrow">64 Step Drum Sequencer</p>
-          <h1>Marquis MPC Groovebox</h1>
+          <h1>MC-SQ01 Prototype</h1>
+          <a class="home-link" href="../../">Back to Marquis Cool</a>
         </div>
-        <section class="transport" aria-label="Transport">
-          <label class="bpm-control">
-            <span>BPM</span>
-            <input id="bpmInput" type="number" min="40" max="220" value="120">
-          </label>
-          <label class="swing-control">
-            <span>Swing</span>
-            <select id="swingSelect">
-              <option value="50">Off</option>
-              <option value="54">Light</option>
-              <option value="58" selected>MPC</option>
-              <option value="62">Deep</option>
-              <option value="66">Shuffle</option>
-            </select>
-          </label>
-          <label class="density-control">
-            <span>Density <output id="densityValue">60</output></span>
-            <input id="densityInput" type="range" min="0" max="100" value="60" title="Controls Generate Seq: lower values create fewer optional hits, higher values add more ghost hits, ratchets and fills.">
-            <small>Generate Seq amount</small>
-          </label>
-          <label class="autofill-control">
-            <span>Auto Fill</span>
-            <select id="autoFillSelect">
-              <option value="off" selected>Off</option>
-              <option value="1">Every loop</option>
-              <option value="2">Every 2</option>
-              <option value="4">Every 4</option>
-            </select>
-          </label>
-          <button id="stopButton" class="transport-button stop" type="button">Stop</button>
-          <button id="playButton" class="transport-button play" type="button">Play</button>
-          <button id="muteResetButton" class="transport-button reset mute-reset" type="button">Mute Clear</button>
-          <button id="soloResetButton" class="transport-button reset solo-reset" type="button">Solo Clear</button>
-          <div class="page-switch" aria-label="Step page">
-            <button class="page-button is-active" type="button" data-page="0">1-16</button>
-            <button class="page-button" type="button" data-page="1">17-32</button>
-            <button class="page-button" type="button" data-page="2">33-48</button>
-            <button class="page-button" type="button" data-page="3">49-64</button>
+        <div class="transport-stack">
+          <div class="header-actions">
+            <button id="uiModeButton" class="transport-button ui-mode-toggle" type="button" aria-pressed="false">Logic UI</button>
           </div>
-        </section>
+          <section class="transport" aria-label="Transport">
+            <label class="bpm-control">
+              <span>BPM</span>
+              <input id="bpmInput" type="number" min="40" max="220" value="120">
+            </label>
+            <label class="swing-control">
+              <span>Swing</span>
+              <select id="swingSelect">
+                <option value="50">Off</option>
+                <option value="54">Light</option>
+                <option value="58" selected>MPC</option>
+                <option value="62">Deep</option>
+                <option value="66">Shuffle</option>
+              </select>
+            </label>
+            <label class="density-control">
+              <span>Density <output id="densityValue">60</output></span>
+              <input id="densityInput" type="range" min="0" max="100" value="60" title="Controls Generate Seq: lower values create fewer optional hits, higher values add more ghost hits, ratchets and fills.">
+              <small>Generate Seq amount</small>
+            </label>
+            <label class="autofill-control">
+              <span>Auto Fill</span>
+              <select id="autoFillSelect">
+                <option value="off" selected>Off</option>
+                <option value="1">Every loop</option>
+                <option value="2">Every 2</option>
+                <option value="4">Every 4</option>
+              </select>
+            </label>
+            <button id="stopButton" class="transport-button stop" type="button">Stop</button>
+            <button id="playButton" class="transport-button play" type="button">Play</button>
+            <button id="muteResetButton" class="transport-button reset mute-reset" type="button">Mute Clear</button>
+            <button id="soloResetButton" class="transport-button reset solo-reset" type="button">Solo Clear</button>
+            <div class="page-switch" aria-label="Step page">
+              <button class="page-button is-active" type="button" data-page="0">1-16</button>
+              <button class="page-button" type="button" data-page="1">17-32</button>
+              <button class="page-button" type="button" data-page="2">33-48</button>
+              <button class="page-button" type="button" data-page="3">49-64</button>
+            </div>
+          </section>
+        </div>
       </header>
 
       <nav class="module-nav" aria-label="Module navigation">
@@ -61,6 +69,27 @@
         <button class="module-nav-button" type="button" data-target-page="synthPage">Synth</button>
         <button class="module-nav-button" type="button" data-target-page="mixPage">Mix</button>
       </nav>
+
+      <section class="project-panel" aria-label="Groovebox project storage">
+        <div>
+          <p class="panel-kicker">Project Memory</p>
+          <strong>Mehrere Groovebox-Projekte lokal im Browser speichern</strong>
+        </div>
+        <form id="projectSaveForm" class="project-save-form">
+          <input id="projectNameInput" type="text" autocomplete="off" placeholder="z.B. Midnight Sketch 01">
+          <button type="submit">Save Project</button>
+        </form>
+        <label>
+          <span>Projects</span>
+          <select id="projectSelect">
+            <option value="">No saved projects</option>
+          </select>
+        </label>
+        <button id="projectLoadButton" class="project-load-button" type="button">Load</button>
+        <button id="projectDuplicateButton" class="project-duplicate-button" type="button">Duplicate</button>
+        <button id="projectDeleteButton" class="project-delete-button" type="button">Delete</button>
+        <p id="projectStatus" class="project-status">Noch kein Projekt gespeichert.</p>
+      </section>
 
       <section id="drumsPage" class="app-page is-active" aria-label="Drum page">
         <section class="kit-panel" aria-label="Drumkit storage">
@@ -444,13 +473,48 @@
               <input class="synth-ada-flanger" type="range" min="0" max="100" value="0">
             </label>
             <label>
-              <span>Jet Flange</span>
-              <input class="synth-jet-flanger" type="range" min="0" max="100" value="0">
+              <span>Lowpass</span>
+              <input class="synth-lowpass" type="range" min="0" max="100" value="100">
             </label>
             <label>
               <span>Juno Chorus</span>
               <input class="synth-juno-chorus" type="range" min="0" max="100" value="0">
             </label>
+            <label>
+              <span>Tape Stop</span>
+              <select class="synth-tape-stop-enable">
+                <option value="off" selected>Off</option>
+                <option value="on">On</option>
+              </select>
+            </label>
+            <label>
+              <span>Stop Time</span>
+              <input class="synth-tape-stop-time" type="range" min="10" max="100" value="45">
+            </label>
+            <label>
+              <span>Stop Drop</span>
+              <input class="synth-tape-stop-depth" type="range" min="12" max="48" value="28">
+            </label>
+            <label>
+              <span>Stop Curve</span>
+              <input class="synth-tape-stop-curve" type="range" min="0" max="100" value="62">
+            </label>
+          </div>
+          <div class="synth-lfo-rack" aria-label="Synth effect LFO matrix">
+            <div class="synth-lfo-head">
+              <strong>Synth/FX LFO Matrix</strong>
+              <span>8 synced modulators for synth and FX</span>
+            </div>
+            <div class="synth-lfo-grid">
+              <label class="synth-lfo-row"><span>LFO 1</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 2</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 3</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 4</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 5</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 6</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 7</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+              <label class="synth-lfo-row"><span>LFO 8</span><select class="synth-lfo-target"><option value="off">Off</option><option value="reverb">Blackhole</option><option value="reverbSize">Rev Size</option><option value="delay">Tape Dly</option><option value="tapeSpeed">Tape Speed</option><option value="feedback">Feedback</option><option value="ada">ADA</option><option value="lowpass">Lowpass</option><option value="juno">Juno</option><option value="synthCutoff">Synth Cut</option><option value="synthResonance">Reso</option><option value="synthDrive">Drive</option><option value="synthLevel">Level</option><option value="synthAttack">Attack</option><option value="synthRelease">Release</option></select><select class="synth-lfo-rate"><option value="twoBars">2/1</option><option value="whole">1/1</option><option value="half">1/2</option><option value="quarter">1/4</option><option value="eighth">1/8</option><option value="sixteenth">1/16</option></select><input class="synth-lfo-depth" type="range" min="0" max="100" value="0"></label>
+            </div>
           </div>
           <div class="midi-editor">
             <div class="midi-keyboard" aria-hidden="true"></div>
@@ -498,6 +562,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=clapvel1"></script>
+    <script type="module" src="app.js?v=mcsq01fast7"></script>
   </body>
 </html>

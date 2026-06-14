@@ -1,6 +1,7 @@
 const DB_NAME = "marquis-mpc-groovebox";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const KIT_STORE = "drumkits";
+const PROJECT_STORE = "projects";
 const SETTINGS_STORE = "settings";
 
 function requestToPromise(request) {
@@ -17,6 +18,9 @@ export function createKitStorage() {
       const db = request.result;
       if (!db.objectStoreNames.contains(KIT_STORE)) {
         db.createObjectStore(KIT_STORE, { keyPath: "name" });
+      }
+      if (!db.objectStoreNames.contains(PROJECT_STORE)) {
+        db.createObjectStore(PROJECT_STORE, { keyPath: "name" });
       }
       if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
         db.createObjectStore(SETTINGS_STORE, { keyPath: "key" });
@@ -44,10 +48,41 @@ export function createKitStorage() {
   async function listKits() {
     const db = await dbPromise;
     const objectStore = db.transaction(KIT_STORE, "readonly").objectStore(KIT_STORE);
-    const kits = await requestToPromise(objectStore.getAll());
-    return kits
-      .map((kit) => ({ name: kit.name, savedAt: kit.savedAt }))
+    const names = await requestToPromise(objectStore.getAllKeys());
+    return names
+      .map((name) => ({ name: String(name), savedAt: "" }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async function saveProject(name, project) {
+    const db = await dbPromise;
+    const objectStore = db.transaction(PROJECT_STORE, "readwrite").objectStore(PROJECT_STORE);
+    const savedAt = new Date().toISOString();
+    await requestToPromise(objectStore.put({ ...project, name, savedAt }));
+    return savedAt;
+  }
+
+  async function loadProject(name) {
+    if (!name) return null;
+    const db = await dbPromise;
+    const objectStore = db.transaction(PROJECT_STORE, "readonly").objectStore(PROJECT_STORE);
+    return requestToPromise(objectStore.get(name));
+  }
+
+  async function listProjects() {
+    const db = await dbPromise;
+    const objectStore = db.transaction(PROJECT_STORE, "readonly").objectStore(PROJECT_STORE);
+    const projects = await requestToPromise(objectStore.getAll());
+    return projects
+      .map((project) => ({ name: String(project.name), savedAt: project.savedAt || "" }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async function deleteProject(name) {
+    if (!name) return;
+    const db = await dbPromise;
+    const objectStore = db.transaction(PROJECT_STORE, "readwrite").objectStore(PROJECT_STORE);
+    await requestToPromise(objectStore.delete(name));
   }
 
   async function saveSetting(key, value) {
@@ -63,5 +98,5 @@ export function createKitStorage() {
     return item?.value || null;
   }
 
-  return { listKits, loadKit, loadSetting, saveKit, saveSetting };
+  return { deleteProject, listKits, listProjects, loadKit, loadProject, loadSetting, saveKit, saveProject, saveSetting };
 }

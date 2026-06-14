@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=clapvel1";
-import { createBassModule } from "./modules/bass-module.js?v=clapvel1";
-import { createKitStorage } from "./modules/kit-storage.js?v=clapvel1";
-import { createMixModule } from "./modules/mix-module.js?v=clapvel1";
-import { createSequencer } from "./modules/sequencer.js?v=clapvel1";
-import { createSynthModule } from "./modules/synth-module.js?v=clapvel1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=mcsq01fast7";
+import { createBassModule } from "./modules/bass-module.js?v=mcsq01fast7";
+import { createKitStorage } from "./modules/kit-storage.js?v=mcsq01fast7";
+import { createMixModule } from "./modules/mix-module.js?v=mcsq01fast7";
+import { createSequencer } from "./modules/sequencer.js?v=mcsq01fast7";
+import { createSynthModule } from "./modules/synth-module.js?v=mcsq01fast7";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -35,6 +35,7 @@ const synthModule = createSynthModule({
   bpmInput: document.querySelector("#bpmInput"),
   performanceState: modulePerformance.synth,
   shouldPlay: () => moduleCanPlay("synth"),
+  bassContextProvider: () => bassModule.getPatternContext?.(),
 });
 
 window.addEventListener("moduleperformancechange", () => {
@@ -78,11 +79,21 @@ const kitExportButton = document.querySelector("#kitExportButton");
 const kitImportButton = document.querySelector("#kitImportButton");
 const kitImportInput = document.querySelector("#kitImportInput");
 const kitStatus = document.querySelector("#kitStatus");
+const projectSaveForm = document.querySelector("#projectSaveForm");
+const projectNameInput = document.querySelector("#projectNameInput");
+const projectSelect = document.querySelector("#projectSelect");
+const projectLoadButton = document.querySelector("#projectLoadButton");
+const projectDuplicateButton = document.querySelector("#projectDuplicateButton");
+const projectDeleteButton = document.querySelector("#projectDeleteButton");
+const projectStatus = document.querySelector("#projectStatus");
 const muteResetButton = document.querySelector("#muteResetButton");
 const soloResetButton = document.querySelector("#soloResetButton");
+const uiModeButton = document.querySelector("#uiModeButton");
 const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
 const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
+
+const UI_MODE_STORAGE_KEY = "marquis-mpc-ui-mode";
 
 const mixModule = createMixModule({ root: document.querySelector("#mixModule") });
 
@@ -109,11 +120,48 @@ function resetAllSolos() {
   setKitStatus("All solo states cleared.");
 }
 
+function setUiMode(mode) {
+  const nextMode = mode === "hardware" ? "hardware" : "logic";
+  document.body.dataset.uiMode = nextMode;
+  try {
+    localStorage.setItem(UI_MODE_STORAGE_KEY, nextMode);
+  } catch (error) {
+    console.warn("Could not store UI mode.", error);
+  }
+  if (uiModeButton) {
+    uiModeButton.textContent = nextMode === "hardware" ? "Logic UI" : "Hardware UI";
+    uiModeButton.setAttribute("aria-pressed", String(nextMode === "hardware"));
+  }
+}
+
+function initUiMode() {
+  const requestedMode = new URLSearchParams(window.location.search).get("ui");
+  if (requestedMode === "hardware" || requestedMode === "logic") {
+    setUiMode(requestedMode);
+    return;
+  }
+
+  let storedMode = "logic";
+  try {
+    storedMode = localStorage.getItem(UI_MODE_STORAGE_KEY) || "logic";
+  } catch (error) {
+    console.warn("Could not read UI mode.", error);
+  }
+  setUiMode(storedMode);
+}
+
 muteResetButton?.addEventListener("click", resetAllMutes);
 soloResetButton?.addEventListener("click", resetAllSolos);
+uiModeButton?.addEventListener("click", () => {
+  setUiMode(document.body.dataset.uiMode === "hardware" ? "logic" : "hardware");
+});
 
 function setKitStatus(message) {
   if (kitStatus) kitStatus.textContent = message;
+}
+
+function setProjectStatus(message) {
+  if (projectStatus) projectStatus.textContent = message;
 }
 
 function updateDensityValue() {
@@ -155,6 +203,109 @@ async function refreshKitList(selectedName = "") {
   if (selectedName && [...kitSelect.options].some((option) => option.value === selectedName)) {
     kitSelect.value = selectedName;
   }
+}
+
+async function refreshProjectList(selectedName = "") {
+  const projects = await kitStorage.listProjects();
+  projectSelect.innerHTML = "";
+  projectSelect.appendChild(new Option(projects.length ? "Choose project" : "No saved projects", ""));
+  projects.forEach((project) => {
+    const label = project.savedAt
+      ? `${project.name} · ${new Date(project.savedAt).toLocaleDateString()}`
+      : project.name;
+    projectSelect.appendChild(new Option(label, project.name));
+  });
+  if (selectedName && [...projectSelect.options].some((option) => option.value === selectedName)) {
+    projectSelect.value = selectedName;
+  }
+}
+
+async function createProjectSnapshot(name) {
+  return {
+    fileType: "mc-sq01-project",
+    version: 1,
+    name,
+    createdWith: "MC-SQ01 Prototype",
+    savedAt: new Date().toISOString(),
+    uiMode: document.body.dataset.uiMode || "logic",
+    performance: {
+      bass: { ...modulePerformance.bass },
+      synth: { ...modulePerformance.synth },
+    },
+    drums: await sequencer.getKit(),
+    bass: bassModule.getSnapshot?.() || null,
+    synth: synthModule.getSnapshot?.() || null,
+  };
+}
+
+async function saveProject(name) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) {
+    setProjectStatus("Bitte einen Projektnamen eingeben.");
+    return;
+  }
+  setProjectStatus(`Projekt "${cleanName}" wird gespeichert...`);
+  const project = await createProjectSnapshot(cleanName);
+  const savedAt = await kitStorage.saveProject(cleanName, project);
+  await refreshProjectList(cleanName);
+  setProjectStatus(`Projekt "${cleanName}" gespeichert · ${new Date(savedAt).toLocaleString()}`);
+}
+
+async function loadProject(name) {
+  if (!name) {
+    setProjectStatus("Bitte zuerst ein Projekt wählen.");
+    return;
+  }
+  const project = await kitStorage.loadProject(name);
+  if (!project) {
+    setProjectStatus(`Projekt "${name}" nicht gefunden.`);
+    await refreshProjectList();
+    return;
+  }
+  sequencer.stop?.();
+  await sequencer.loadKit(project.drums);
+  bassModule.loadSnapshot?.(project.bass);
+  synthModule.loadSnapshot?.(project.synth);
+  bassModule.resetMute?.();
+  bassModule.resetSolo?.();
+  synthModule.resetMute?.();
+  synthModule.resetSolo?.();
+  if (project.uiMode) setUiMode(project.uiMode);
+  updateDensityValue();
+  window.dispatchEvent(new CustomEvent("moduleperformancechange"));
+  await refreshProjectList(name);
+  setProjectStatus(`Projekt "${name}" geladen.`);
+}
+
+async function duplicateProject(name) {
+  if (!name) {
+    setProjectStatus("Bitte zuerst ein Projekt wählen.");
+    return;
+  }
+  const project = await kitStorage.loadProject(name);
+  if (!project) {
+    setProjectStatus(`Projekt "${name}" nicht gefunden.`);
+    return;
+  }
+  const duplicateName = `${name} Copy`;
+  await kitStorage.saveProject(duplicateName, {
+    ...project,
+    name: duplicateName,
+    duplicatedFrom: name,
+    savedAt: new Date().toISOString(),
+  });
+  await refreshProjectList(duplicateName);
+  setProjectStatus(`Projekt als "${duplicateName}" dupliziert.`);
+}
+
+async function deleteProject(name) {
+  if (!name) {
+    setProjectStatus("Bitte zuerst ein Projekt wählen.");
+    return;
+  }
+  await kitStorage.deleteProject(name);
+  await refreshProjectList();
+  setProjectStatus(`Projekt "${name}" gelöscht.`);
 }
 
 function safeFileName(value) {
@@ -276,7 +427,7 @@ async function openKitFileFromDirectory() {
   const options = {
     multiple: false,
     types: [{
-      description: "Marquis MPC Kit",
+      description: "MC-SQ01 Kit",
       accept: {
         "application/json": [".json", ".mc-kit"],
       },
@@ -306,6 +457,44 @@ moduleNavButtons.forEach((button) => {
   button.addEventListener("click", () => {
     showAppPage(button.dataset.targetPage);
   });
+});
+
+projectSaveForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await protectBrowserStorage();
+    await saveProject(projectNameInput.value);
+  } catch (error) {
+    console.error(error);
+    setProjectStatus("Projekt konnte nicht gespeichert werden.");
+  }
+});
+
+projectLoadButton?.addEventListener("click", async () => {
+  try {
+    await loadProject(projectSelect.value);
+  } catch (error) {
+    console.error(error);
+    setProjectStatus("Projekt konnte nicht geladen werden.");
+  }
+});
+
+projectDuplicateButton?.addEventListener("click", async () => {
+  try {
+    await duplicateProject(projectSelect.value);
+  } catch (error) {
+    console.error(error);
+    setProjectStatus("Projekt konnte nicht dupliziert werden.");
+  }
+});
+
+projectDeleteButton?.addEventListener("click", async () => {
+  try {
+    await deleteProject(projectSelect.value);
+  } catch (error) {
+    console.error(error);
+    setProjectStatus("Projekt konnte nicht gelöscht werden.");
+  }
 });
 
 kitFolderButton?.addEventListener("click", async () => {
@@ -422,16 +611,19 @@ kitLoadButton?.addEventListener("click", async () => {
   }
 });
 
+initUiMode();
 sequencer.init();
 bassModule.init();
 synthModule.init();
 mixModule.init();
-Promise.all([refreshKitList(), protectBrowserStorage(), restoreKitDirectory()])
-  .then(([, persistent]) => {
+Promise.all([refreshKitList(), refreshProjectList(), protectBrowserStorage(), restoreKitDirectory()])
+  .then(([, , persistent]) => {
     if (persistent) {
       setKitStatus("Kit-Speicher bereit. Browser-Speicher ist geschützt.");
+      setProjectStatus("Project Memory bereit. Browser-Speicher ist geschützt.");
     }
   })
   .catch(() => {
     setKitStatus("Kit-Speicher konnte nicht geöffnet werden.");
+    setProjectStatus("Project Memory konnte nicht geöffnet werden.");
   });

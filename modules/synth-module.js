@@ -746,11 +746,8 @@ function createSynthFxBus(context) {
   const adaGain = context.createGain();
   const adaLfo = context.createOscillator();
   const adaDepth = context.createGain();
-  const jetDelay = context.createDelay(0.05);
-  const jetFeedback = context.createGain();
-  const jetGain = context.createGain();
-  const jetLfo = context.createOscillator();
-  const jetDepth = context.createGain();
+  const lowpass = context.createBiquadFilter();
+  const lowpassGain = context.createGain();
   const junoDelayA = context.createDelay(0.04);
   const junoDelayB = context.createDelay(0.04);
   const junoGain = context.createGain();
@@ -775,12 +772,10 @@ function createSynthFxBus(context) {
   adaLfo.type = "sine";
   adaLfo.frequency.value = 0.18;
   adaDepth.gain.value = 0;
-  jetDelay.delayTime.value = 0.0012;
-  jetFeedback.gain.value = 0.18;
-  jetGain.gain.value = 0;
-  jetLfo.type = "sine";
-  jetLfo.frequency.value = 0.34;
-  jetDepth.gain.value = 0;
+  lowpass.type = "lowpass";
+  lowpass.frequency.value = 16000;
+  lowpass.Q.value = 0.72;
+  lowpassGain.gain.value = 0;
   junoDelayA.delayTime.value = 0.009;
   junoDelayB.delayTime.value = 0.013;
   junoGain.gain.value = 0;
@@ -799,21 +794,18 @@ function createSynthFxBus(context) {
   adaDelay.connect(adaFeedback).connect(adaDelay);
   adaDelay.connect(adaGain).connect(context.destination);
   adaLfo.connect(adaDepth).connect(adaDelay.delayTime);
-  input.connect(jetDelay);
-  jetDelay.connect(jetFeedback).connect(jetDelay);
-  jetDelay.connect(jetGain).connect(context.destination);
-  jetLfo.connect(jetDepth).connect(jetDelay.delayTime);
+  input.connect(lowpass).connect(lowpassGain).connect(context.destination);
   input.connect(junoDelayA).connect(junoGain);
   input.connect(junoDelayB).connect(junoGain);
   junoGain.connect(context.destination);
   junoLfo.connect(junoDepthA).connect(junoDelayA.delayTime);
   junoLfo.connect(junoDepthB).connect(junoDelayB.delayTime);
   adaLfo.start();
-  jetLfo.start();
   junoLfo.start();
 
   return {
     input,
+    dry,
     reverb,
     reverbGain,
     delay,
@@ -826,11 +818,8 @@ function createSynthFxBus(context) {
     adaGain,
     adaLfo,
     adaDepth,
-    jetDelay,
-    jetFeedback,
-    jetGain,
-    jetLfo,
-    jetDepth,
+    lowpass,
+    lowpassGain,
     junoGain,
     junoLfo,
     junoDepthA,
@@ -985,6 +974,22 @@ function createSampleVoice(context, destination, note, velocity, preset, sampleB
       filter.frequency.setTargetAtTime(filterBase * (1 + normalized * 1.4), time, 0.025);
       filter.Q.setTargetAtTime(clamp((preset.q ?? 0.6) + normalized * 1.1, 0.05, 8), time, 0.025);
     },
+    tapeStop({ time = context.currentTime, duration = 0.8, depth = 28, curve = 0.6 } = {}) {
+      if (stopped) return;
+      stopped = true;
+      const stopDuration = Math.max(0.08, duration);
+      const hold = clamp(curve, 0, 1) * stopDuration * 0.48;
+      const dropStart = time + hold;
+      const end = time + stopDuration;
+      const finalRate = Math.max(0.0001, baseRate * 2 ** (-Math.max(1, depth) / 12));
+      source.playbackRate.cancelScheduledValues(time);
+      source.playbackRate.setValueAtTime(Math.max(0.0001, source.playbackRate.value || baseRate), time);
+      source.playbackRate.setTargetAtTime(finalRate, dropStart, Math.max(0.02, (end - dropStart) * 0.3));
+      gain.gain.cancelScheduledValues(time);
+      gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value || sustainLevel), time);
+      gain.gain.setTargetAtTime(0.0001, dropStart, Math.max(0.02, (end - dropStart) * 0.34));
+      source.stop(end + 0.08);
+    },
     stop(time = context.currentTime, hard = false) {
       if (stopped) return;
       stopped = true;
@@ -1125,6 +1130,24 @@ function createVoice(context, destination, note, velocity, preset, sampleBuffers
       filter.frequency.setTargetAtTime(filterBase * (1 + normalized * 1.45), time, 0.025);
       filter.Q.setTargetAtTime(clamp((preset.q ?? 0.6) + normalized * 1.2, 0.05, 8), time, 0.025);
     },
+    tapeStop({ time = context.currentTime, duration = 0.8, depth = 28, curve = 0.6 } = {}) {
+      if (stopped) return;
+      stopped = true;
+      const stopDuration = Math.max(0.08, duration);
+      const hold = clamp(curve, 0, 1) * stopDuration * 0.48;
+      const dropStart = time + hold;
+      const end = time + stopDuration;
+      const finalDetune = -Math.max(1, depth) * 100;
+      oscillatorDetunes.forEach(({ oscillator, baseDetune }) => {
+        oscillator.detune.cancelScheduledValues(time);
+        oscillator.detune.setValueAtTime(baseDetune, time);
+        oscillator.detune.setTargetAtTime(baseDetune + finalDetune, dropStart, Math.max(0.02, (end - dropStart) * 0.3));
+      });
+      gain.gain.cancelScheduledValues(time);
+      gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value || sustainLevel), time);
+      gain.gain.setTargetAtTime(0.0001, dropStart, Math.max(0.02, (end - dropStart) * 0.34));
+      [...oscillators, ...sources, tremolo].filter(Boolean).forEach((source) => source.stop(end + 0.08));
+    },
     stop(time = context.currentTime, hard = false) {
       if (stopped) return;
       stopped = true;
@@ -1147,6 +1170,7 @@ export function createSynthModule({
   bpmInput,
   performanceState = { muted: false, solo: false },
   shouldPlay = () => true,
+  bassContextProvider = () => null,
 }) {
   if (!root) return { init() {} };
 
@@ -1160,6 +1184,8 @@ export function createSynthModule({
     notes: [],
     selectedIndex: null,
     selectedIndices: new Set(),
+    clipboardNotes: [],
+    insertTime: 0,
     tool: "select",
     playing: false,
     loopTimer: null,
@@ -1179,6 +1205,9 @@ export function createSynthModule({
     userPcmPreset: null,
     userPcmLibrary: [],
     fx: null,
+    fxLfoTimer: null,
+    fxLfoStartedAt: 0,
+    fxReverbResizeTimer: null,
     pcmBuffers: new Map(),
     pcmLoading: new Map(),
     snapshots: readStoredSynthSnapshots(),
@@ -1209,8 +1238,45 @@ export function createSynthModule({
   const synthTapeSpeedInput = root.querySelector(".synth-tape-speed");
   const synthDelayFeedbackInput = root.querySelector(".synth-delay-feedback");
   const synthAdaFlangerInput = root.querySelector(".synth-ada-flanger");
-  const synthJetFlangerInput = root.querySelector(".synth-jet-flanger");
+  const synthLowpassInput = root.querySelector(".synth-lowpass");
   const synthJunoChorusInput = root.querySelector(".synth-juno-chorus");
+  const synthTapeStopEnable = root.querySelector(".synth-tape-stop-enable");
+  const synthTapeStopTimeInput = root.querySelector(".synth-tape-stop-time");
+  const synthTapeStopDepthInput = root.querySelector(".synth-tape-stop-depth");
+  const synthTapeStopCurveInput = root.querySelector(".synth-tape-stop-curve");
+  const synthLfoRows = [...root.querySelectorAll(".synth-lfo-row")];
+  const lfoControlledInputs = [
+    synthLevelInput,
+    synthCutoffInput,
+    synthResonanceInput,
+    synthDriveInput,
+    synthAttackInput,
+    synthReleaseInput,
+    synthReverbInput,
+    synthReverbSizeInput,
+    synthDelayInput,
+    synthTapeSpeedInput,
+    synthDelayFeedbackInput,
+    synthAdaFlangerInput,
+    synthLowpassInput,
+    synthJunoChorusInput,
+  ].filter(Boolean);
+  const lfoVisualTargets = [
+    ["synthLevel", synthLevelInput, 0, 1.5],
+    ["synthCutoff", synthCutoffInput, 0.2, 1.6],
+    ["synthResonance", synthResonanceInput, 0, 2],
+    ["synthDrive", synthDriveInput, 0, 2],
+    ["synthAttack", synthAttackInput, 0, 2],
+    ["synthRelease", synthReleaseInput, 0.2, 2.4],
+    ["reverb", synthReverbInput, 0, 1],
+    ["reverbSize", synthReverbSizeInput, 0, 1],
+    ["delay", synthDelayInput, 0, 1],
+    ["tapeSpeed", synthTapeSpeedInput, 0, 1],
+    ["feedback", synthDelayFeedbackInput, 0, 1],
+    ["ada", synthAdaFlangerInput, 0, 1],
+    ["lowpass", synthLowpassInput, 0, 1],
+    ["juno", synthJunoChorusInput, 0, 1],
+  ].filter(([, control]) => control);
   const userPcmInput = root.querySelector(".user-pcm-input");
   const userPcmDropZone = root.querySelector(".pcm-drop-zone");
   const userPcmName = root.querySelector(".user-pcm-name");
@@ -1220,6 +1286,7 @@ export function createSynthModule({
   const pianoRoll = root.querySelector(".piano-roll");
   const ruler = root.querySelector(".midi-ruler");
   const velocityLane = root.querySelector(".velocity-lane");
+  const midiEditor = root.querySelector(".midi-editor");
   const gridArea = root.querySelector(".midi-grid-area");
   const keyboard = root.querySelector(".midi-keyboard");
   const notesList = root.querySelector(".midi-notes-list");
@@ -1244,8 +1311,10 @@ export function createSynthModule({
     if (!state.context) state.context = new AudioContext();
     if (!state.fx) {
       state.fx = createSynthFxBus(state.context);
+      scheduleReverbImpulseUpdate(true);
       updateSynthFx();
     }
+    startSynthLfoClock();
     if (state.context.state === "suspended") state.context.resume();
   }
 
@@ -1259,13 +1328,28 @@ export function createSynthModule({
     return GM_PRESETS[programSelect?.value] || GM_PRESETS[0];
   }
 
+  function controlBaseRaw(control, fallback = 0) {
+    if (!control) return fallback;
+    if (!control.dataset.lfoBaseValue) control.dataset.lfoBaseValue = control.value || String(fallback);
+    return Number(control.dataset.lfoBaseValue || fallback);
+  }
+
+  function controlBaseNormalized(control, fallback = 0, min = 0, max = 1) {
+    return clamp(controlBaseRaw(control, fallback) / 100, min, max);
+  }
+
+  function modulatedControlValue(control, fallback, mods, target, min = 0, max = 1) {
+    return modulatedFxValue(controlBaseNormalized(control, fallback, min, max), mods, target, min, max);
+  }
+
   function activePreset() {
     const base = preset();
-    const cutoff = clamp(Number(synthCutoffInput?.value || 100) / 100, 0.2, 1.6);
-    const resonance = clamp(Number(synthResonanceInput?.value || 100) / 100, 0, 2);
-    const drive = clamp(Number(synthDriveInput?.value || 100) / 100, 0, 2);
-    const attack = clamp(Number(synthAttackInput?.value || 100) / 100, 0, 2);
-    const release = clamp(Number(synthReleaseInput?.value || 100) / 100, 0.2, 2.4);
+    const mods = readFxLfoModulation();
+    const cutoff = modulatedControlValue(synthCutoffInput, 100, mods, "synthCutoff", 0.2, 1.6);
+    const resonance = modulatedControlValue(synthResonanceInput, 100, mods, "synthResonance", 0, 2);
+    const drive = modulatedControlValue(synthDriveInput, 100, mods, "synthDrive", 0, 2);
+    const attack = modulatedControlValue(synthAttackInput, 100, mods, "synthAttack", 0, 2);
+    const release = modulatedControlValue(synthReleaseInput, 100, mods, "synthRelease", 0.2, 2.4);
     return {
       ...base,
       brightness: clamp((base.brightness ?? 2200) * cutoff, 80, 14000),
@@ -1277,27 +1361,119 @@ export function createSynthModule({
   }
 
   function synthLevel() {
-    return clamp(Number(synthLevelInput?.value || 100) / 100, 0, 1.5);
+    const mods = readFxLfoModulation();
+    return modulatedControlValue(synthLevelInput, 100, mods, "synthLevel", 0, 1.5);
+  }
+
+  function lfoRateMultiplier(rate) {
+    if (rate === "twoBars") return 0.125;
+    if (rate === "whole") return 0.25;
+    if (rate === "half") return 0.5;
+    if (rate === "eighth") return 2;
+    if (rate === "sixteenth") return 4;
+    return 1;
+  }
+
+  function readFxLfoModulation() {
+    const mods = {
+      reverb: 0,
+      reverbSize: 0,
+      delay: 0,
+      tapeSpeed: 0,
+      feedback: 0,
+      ada: 0,
+      lowpass: 0,
+      juno: 0,
+      synthCutoff: 0,
+      synthResonance: 0,
+      synthDrive: 0,
+      synthLevel: 0,
+      synthAttack: 0,
+      synthRelease: 0,
+    };
+    if (!state.context) return mods;
+    const bpm = clamp(Number(bpmInput?.value || 120), 40, 220);
+    const beatHz = bpm / 60;
+    const elapsed = Math.max(0, state.context.currentTime - state.fxLfoStartedAt);
+    synthLfoRows.forEach((row, index) => {
+      const target = row.querySelector(".synth-lfo-target")?.value || "off";
+      if (target === "off" || !(target in mods)) return;
+      const depth = clamp(Number(row.querySelector(".synth-lfo-depth")?.value || 0) / 100, 0, 1);
+      if (depth <= 0) return;
+      const rate = row.querySelector(".synth-lfo-rate")?.value || "quarter";
+      const phase = elapsed * beatHz * lfoRateMultiplier(rate) * Math.PI * 2 + index * 0.37;
+      mods[target] += Math.sin(phase) * depth * 0.45;
+    });
+    Object.keys(mods).forEach((key) => {
+      mods[key] = clamp(mods[key], -0.85, 0.85);
+    });
+    return mods;
+  }
+
+  function modulatedFxValue(input, mods, target, min = 0, max = 1) {
+    return clamp(input + (mods[target] || 0), min, max);
+  }
+
+  function lfoTargetIsActive(target) {
+    return synthLfoRows.some((row) => {
+      const selectedTarget = row.querySelector(".synth-lfo-target")?.value || "off";
+      const depth = Number(row.querySelector(".synth-lfo-depth")?.value || 0);
+      return selectedTarget === target && depth > 0;
+    });
+  }
+
+  function updateLfoControlledFaders(mods) {
+    lfoVisualTargets.forEach(([target, control, min, max]) => {
+      if (!control) return;
+      const base = controlBaseNormalized(control, Number(control.value || 0), min, max);
+      const value = modulatedFxValue(base, mods, target, min, max);
+      control.value = String(Math.round(value * 100));
+      control.classList.toggle("is-lfo-moving", lfoTargetIsActive(target));
+    });
+  }
+
+  function startSynthLfoClock() {
+    if (state.fxLfoTimer) return;
+    state.fxLfoStartedAt = state.context?.currentTime || 0;
+    state.fxLfoTimer = window.setInterval(() => {
+      if (!state.fx || !state.context) return;
+      updateSynthFx();
+    }, 33);
+  }
+
+  function scheduleReverbImpulseUpdate(immediate = false) {
+    if (!state.fx || !state.context) return;
+    window.clearTimeout(state.fxReverbResizeTimer);
+    const update = () => {
+      if (!state.fx || !state.context) return;
+      const reverbSize = clamp(Number(synthReverbSizeInput?.value || 55) / 100, 0, 1);
+      const reverbSeconds = 2.4 + reverbSize * 8.8;
+      if (Math.abs(reverbSeconds - state.fx.reverbSeconds) <= 0.25) return;
+      state.fx.reverb.buffer = makeReverbImpulse(state.context, reverbSeconds, 3.6 + reverbSize * 4.8);
+      state.fx.reverbSeconds = reverbSeconds;
+    };
+    if (immediate) {
+      update();
+      return;
+    }
+    state.fxReverbResizeTimer = window.setTimeout(update, 520);
   }
 
   function updateSynthFx() {
     if (!state.fx || !state.context) return;
     const now = state.context.currentTime;
-    const reverb = clamp(Number(synthReverbInput?.value || 0) / 100, 0, 1);
-    const reverbSize = clamp(Number(synthReverbSizeInput?.value || 55) / 100, 0, 1);
-    const delayMix = clamp(Number(synthDelayInput?.value || 0) / 100, 0, 1);
-    const tapeSpeed = clamp(Number(synthTapeSpeedInput?.value || 58) / 100, 0, 1);
-    const feedback = clamp(Number(synthDelayFeedbackInput?.value || 0) / 100, 0, 1);
-    const ada = clamp(Number(synthAdaFlangerInput?.value || 0) / 100, 0, 1);
-    const jet = clamp(Number(synthJetFlangerInput?.value || 0) / 100, 0, 1);
-    const juno = clamp(Number(synthJunoChorusInput?.value || 0) / 100, 0, 1);
-    const reverbSeconds = 2.4 + reverbSize * 8.8;
-    if (Math.abs(reverbSeconds - state.fx.reverbSeconds) > 0.7) {
-      state.fx.reverb.buffer = makeReverbImpulse(state.context, reverbSeconds, 3.6 + reverbSize * 4.8);
-      state.fx.reverbSeconds = reverbSeconds;
-    }
+    const mods = readFxLfoModulation();
+    updateLfoControlledFaders(mods);
+    const reverb = modulatedControlValue(synthReverbInput, 0, mods, "reverb");
+    const reverbSizeMotion = mods.reverbSize || 0;
+    const delayMix = modulatedControlValue(synthDelayInput, 0, mods, "delay");
+    const tapeSpeed = modulatedControlValue(synthTapeSpeedInput, 58, mods, "tapeSpeed");
+    const feedback = modulatedControlValue(synthDelayFeedbackInput, 0, mods, "feedback");
+    const ada = modulatedControlValue(synthAdaFlangerInput, 0, mods, "ada");
+    const lowpassOpen = modulatedControlValue(synthLowpassInput, 100, mods, "lowpass");
+    const juno = modulatedControlValue(synthJunoChorusInput, 0, mods, "juno");
     const delayTime = 0.62 * (0.16 / 0.62) ** tapeSpeed;
-    state.fx.reverbGain.gain.setTargetAtTime(reverb * 0.74, now, 0.03);
+    state.fx.reverbGain.gain.setTargetAtTime(clamp(reverb + reverbSizeMotion * 0.16, 0, 1) * 0.74, now, 0.03);
     state.fx.delay.delayTime.setTargetAtTime(clamp(delayTime, 0.16, 0.62), now, 0.72);
     state.fx.delayTone.frequency.setTargetAtTime(1350 + tapeSpeed * 3300, now, 0.14);
     state.fx.delayDrive.curve = makeSaturationCurve(0.1 + feedback * 0.32);
@@ -1308,11 +1484,12 @@ export function createSynthModule({
     state.fx.adaDepth.gain.setTargetAtTime(ada * 0.0038, now, 0.04);
     state.fx.adaFeedback.gain.setTargetAtTime(0.06 + ada * 0.52, now, 0.04);
     state.fx.adaGain.gain.setTargetAtTime(ada * 0.5, now, 0.03);
-    state.fx.jetDelay.delayTime.setTargetAtTime(0.0009 + jet * 0.0024, now, 0.035);
-    state.fx.jetLfo.frequency.setTargetAtTime(0.22 + jet * 0.95, now, 0.04);
-    state.fx.jetDepth.gain.setTargetAtTime(jet * 0.0028, now, 0.035);
-    state.fx.jetFeedback.gain.setTargetAtTime(0.12 + jet * 0.7, now, 0.035);
-    state.fx.jetGain.gain.setTargetAtTime(jet * 0.46, now, 0.03);
+    const lowpassAmount = 1 - lowpassOpen;
+    const lowpassFrequency = 240 * (18000 / 240) ** lowpassOpen;
+    state.fx.dry.gain.setTargetAtTime(1 - lowpassAmount * 0.88, now, 0.035);
+    state.fx.lowpass.frequency.setTargetAtTime(clamp(lowpassFrequency, 180, 18000), now, 0.045);
+    state.fx.lowpass.Q.setTargetAtTime(0.58 + lowpassAmount * 2.1, now, 0.045);
+    state.fx.lowpassGain.gain.setTargetAtTime(lowpassAmount * 0.88, now, 0.035);
     state.fx.junoLfo.frequency.setTargetAtTime(0.55 + juno * 1.35, now, 0.05);
     state.fx.junoDepthA.gain.setTargetAtTime(juno * 0.0045, now, 0.05);
     state.fx.junoDepthB.gain.setTargetAtTime(juno * -0.0038, now, 0.05);
@@ -1438,7 +1615,10 @@ export function createSynthModule({
       await refreshUserPcmLibrary();
       const stored = await readStoredUserPcm();
       if (!stored) return;
-      await loadUserPcmRecord(stored, "Restored");
+      ensureUserPcmOption(stored.fileName ? `User PCM: ${stored.fileName.replace(/\.[^.]+$/, "")}` : "User PCM");
+      if (userPcmSelect && stored.id) userPcmSelect.value = stored.id;
+      if (userPcmName) userPcmName.textContent = stored.fileName || "Saved User PCM";
+      setStatus(`Saved User PCM ready: ${stored.fileName || "sample"}. Select it to load.`);
     } catch (error) {
       console.warn("Could not restore user PCM.", error);
     }
@@ -1505,15 +1685,96 @@ export function createSynthModule({
   }
 
   function harmonicContext() {
+    const bassContext = typeof bassContextProvider === "function" ? bassContextProvider() : null;
     const rootSelect = document.querySelector(".bass-root");
     const scaleSelect = document.querySelector(".bass-scale");
-    const rootNote = Number(rootSelect?.value || 45);
-    const scaleName = scaleSelect?.value || "minor";
+    const rootNote = Number(bassContext?.rootNote ?? rootSelect?.value ?? 45);
+    const scaleName = bassContext?.scaleName || scaleSelect?.value || "minor";
     return {
       rootNote,
       scaleName,
       intervals: SCALES[scaleName] || SCALES.minor,
     };
+  }
+
+  function generationBassContext() {
+    const bassContext = typeof bassContextProvider === "function" ? bassContextProvider() : null;
+    const pattern = Array.isArray(bassContext?.pattern) ? bassContext.pattern : [];
+    const stepCount = Math.max(1, Number(bassContext?.stepCount || pattern.length || 16));
+    const activeSteps = pattern.filter((step) => step.active);
+    if (!activeSteps.length) {
+      return { hasBass: false, stepCount, active: new Map(), answerSteps: new Set(), counterSteps: new Set(), avoidSteps: new Set(), accents: new Set() };
+    }
+    const active = new Map();
+    const answerSteps = new Set();
+    const counterSteps = new Set();
+    const avoidSteps = new Set();
+    const accents = new Set();
+    activeSteps.forEach((step) => {
+      const index = ((Number(step.index) % stepCount) + stepCount) % stepCount;
+      const degree = Number.isFinite(Number(step.degree)) ? Number(step.degree) : 0;
+      active.set(index, {
+        degree,
+        accent: Boolean(step.accent),
+        tie: Boolean(step.tie),
+      });
+      if (step.accent) accents.add(index);
+      if (!step.accent) avoidSteps.add(index);
+      answerSteps.add((index + 1) % stepCount);
+      answerSteps.add((index + 2) % stepCount);
+      counterSteps.add(index);
+      counterSteps.add((index + 1) % stepCount);
+      counterSteps.add((index + 3) % stepCount);
+      counterSteps.add((index + Math.floor(stepCount / 2)) % stepCount);
+    });
+    return { hasBass: true, stepCount, active, answerSteps, counterSteps, avoidSteps, accents };
+  }
+
+  function existingLoopContext(loopStart, loopEnd, grid) {
+    const notes = state.notes.filter((event) => event.start >= loopStart - 0.001 && event.start < loopEnd - 0.001);
+    if (!notes.length) return { hasLoop: false, steps: new Set(), averageNote: null, densityHint: 0 };
+    const steps = new Set();
+    let totalNote = 0;
+    notes.forEach((event) => {
+      const localStart = Math.max(0, event.start - loopStart);
+      steps.add(Math.round(localStart / grid) % 16);
+      totalNote += Number(event.note || 60);
+    });
+    return {
+      hasLoop: true,
+      steps,
+      averageNote: totalNote / notes.length,
+      densityHint: clamp(notes.length / Math.max(1, Math.round((loopEnd - loopStart) / grid)), 0, 1),
+    };
+  }
+
+  function contextualRhythmStep(stepIndex, bassContext, loopContext) {
+    const bassStep = stepIndex % bassContext.stepCount;
+    const loopStep = stepIndex % 16;
+    return {
+      bassHit: bassContext.active.get(bassStep) || null,
+      bassAnswer: bassContext.answerSteps.has(bassStep),
+      bassCounter: bassContext.counterSteps.has(bassStep),
+      bassAvoid: bassContext.avoidSteps.has(bassStep),
+      bassAccent: bassContext.accents.has(bassStep),
+      loopHit: loopContext.steps.has(loopStep),
+    };
+  }
+
+  function nearestBassDegree(stepIndex, bassContext) {
+    if (!bassContext.hasBass || !bassContext.active.size) return 0;
+    let bestDistance = Infinity;
+    let bestDegree = 0;
+    bassContext.active.forEach((step, index) => {
+      const forward = (stepIndex - index + bassContext.stepCount) % bassContext.stepCount;
+      const backward = (index - stepIndex + bassContext.stepCount) % bassContext.stepCount;
+      const distance = Math.min(forward, backward);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestDegree = step.degree;
+      }
+    });
+    return bestDegree;
   }
 
   function setStatus(message) {
@@ -1540,6 +1801,10 @@ export function createSynthModule({
         vzoom: vzoomSelect?.value || "1",
         program: programSelect?.value || "0",
         level: synthLevelInput?.value || "100",
+        tapeStopEnable: synthTapeStopEnable?.value || "off",
+        tapeStopTime: synthTapeStopTimeInput?.value || "45",
+        tapeStopDepth: synthTapeStopDepthInput?.value || "28",
+        tapeStopCurve: synthTapeStopCurveInput?.value || "62",
       },
       notes: state.notes.map((event) => ({
         note: clamp(Number(event.note), LOW_NOTE, HIGH_NOTE),
@@ -1561,6 +1826,10 @@ export function createSynthModule({
     if (vzoomSelect) vzoomSelect.value = controls.vzoom || "1";
     if (programSelect) programSelect.value = controls.program || "0";
     if (synthLevelInput) synthLevelInput.value = controls.level || "100";
+    if (synthTapeStopEnable) synthTapeStopEnable.value = controls.tapeStopEnable || "off";
+    if (synthTapeStopTimeInput) synthTapeStopTimeInput.value = controls.tapeStopTime || "45";
+    if (synthTapeStopDepthInput) synthTapeStopDepthInput.value = controls.tapeStopDepth || "28";
+    if (synthTapeStopCurveInput) synthTapeStopCurveInput.value = controls.tapeStopCurve || "62";
     clampLoopControls();
     updateZoom();
     state.notes = (snapshot.notes || []).map((event) => clampNoteToTimeline({
@@ -1632,6 +1901,50 @@ export function createSynthModule({
     root.style.setProperty("--midi-vzoom", String(verticalZoom));
   }
 
+  function stepMidiZoom(direction) {
+    if (!zoomSelect) return false;
+    const options = [...zoomSelect.options].map((option) => Number(option.value)).filter(Number.isFinite);
+    if (!options.length) return false;
+    const current = Number(zoomSelect.value || options[0]);
+    const currentIndex = Math.max(0, options.findIndex((value) => value === current));
+    const nextIndex = clamp(currentIndex + direction, 0, options.length - 1);
+    if (nextIndex === currentIndex) return true;
+    const beforeLeft = midiEditor?.scrollLeft || 0;
+    const beforeWidth = gridArea?.scrollWidth || 1;
+    const centerRatio = (beforeLeft + (midiEditor?.clientWidth || 0) / 2) / beforeWidth;
+    zoomSelect.value = String(options[nextIndex]);
+    updateZoom();
+    renderNotes();
+    if (midiEditor && gridArea) {
+      const nextWidth = gridArea.scrollWidth || beforeWidth;
+      midiEditor.scrollLeft = Math.max(0, centerRatio * nextWidth - midiEditor.clientWidth / 2);
+    }
+    setStatus(`MIDI zoom ${zoomSelect.selectedOptions[0]?.textContent || `${options[nextIndex]}x`}.`);
+    return true;
+  }
+
+  function stepMidiVerticalZoom(direction) {
+    if (!vzoomSelect) return false;
+    const options = [...vzoomSelect.options].map((option) => Number(option.value)).filter(Number.isFinite);
+    if (!options.length) return false;
+    const current = Number(vzoomSelect.value || options[0]);
+    const currentIndex = Math.max(0, options.findIndex((value) => value === current));
+    const nextIndex = clamp(currentIndex + direction, 0, options.length - 1);
+    if (nextIndex === currentIndex) return true;
+    const beforeTop = midiEditor?.scrollTop || 0;
+    const beforeHeight = gridArea?.scrollHeight || 1;
+    const centerRatio = (beforeTop + (midiEditor?.clientHeight || 0) / 2) / beforeHeight;
+    vzoomSelect.value = String(options[nextIndex]);
+    updateZoom();
+    renderNotes();
+    if (midiEditor && gridArea) {
+      const nextHeight = gridArea.scrollHeight || beforeHeight;
+      midiEditor.scrollTop = Math.max(0, centerRatio * nextHeight - midiEditor.clientHeight / 2);
+    }
+    setStatus(`MIDI vertical zoom ${vzoomSelect.selectedOptions[0]?.textContent || `${options[nextIndex]}x`}.`);
+    return true;
+  }
+
   function updateClipPanel() {
     const loopStart = loopStartSeconds();
     const loopEnd = loopEndSeconds();
@@ -1650,6 +1963,25 @@ export function createSynthModule({
       gridArea.appendChild(playhead);
     }
     return playhead;
+  }
+
+  function ensureInsertLine() {
+    if (!gridArea) return null;
+    let line = gridArea.querySelector(".midi-insert-line");
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "midi-insert-line";
+      gridArea.appendChild(line);
+    }
+    return line;
+  }
+
+  function setInsertTime(time, visible = true) {
+    state.insertTime = clamp(snapTime(Number(time || 0), snapGrid()), 0, timelineLength());
+    const line = ensureInsertLine();
+    if (!line) return;
+    line.style.left = `${(state.insertTime / timelineLength()) * 100}%`;
+    line.classList.toggle("is-visible", visible);
   }
 
   function setPlayheadVisible(visible) {
@@ -1864,6 +2196,7 @@ export function createSynthModule({
     pianoRoll.style.setProperty("--bar-width", `${barPercent}%`);
     velocityLane?.style.setProperty("--snap-width", `${snapPercent}%`);
     velocityLane?.style.setProperty("--bar-width", `${barPercent}%`);
+    setInsertTime(state.insertTime, true);
 
     if (ruler) {
       const totalBeats = timelineBars() * BEATS_PER_BAR;
@@ -1911,18 +2244,25 @@ export function createSynthModule({
       block.style.left = `${left}%`;
       block.style.width = `${width}%`;
       block.textContent = noteName(event.note);
-      block.title = "Drag moves note. Drag right edge resizes. Alt-click removes.";
+      block.title = "Drag moves note. Drag right edge resizes. Ctrl-click cuts. Alt-drag pans.";
       const handle = document.createElement("span");
       handle.className = "midi-note-resize";
       block.appendChild(handle);
       block.addEventListener("click", (clickEvent) => {
+        if (clickEvent.ctrlKey || clickEvent.metaKey) {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+          splitNoteAtPointer(index, clickEvent);
+          return;
+        }
         selectSingle(index);
-        if (!clickEvent.altKey && state.tool !== "erase") return;
+        if (state.tool !== "erase") return;
         state.notes.splice(index, 1);
         clearSelection();
         renderNotes();
       });
       block.addEventListener("pointerdown", (pointerEvent) => {
+        if (pointerEvent.ctrlKey || pointerEvent.metaKey) return;
         if (pointerEvent.altKey || state.tool === "erase") return;
         if (!state.selectedIndices.has(index)) {
           selectSingle(index);
@@ -2039,6 +2379,79 @@ export function createSynthModule({
     return { note, start };
   }
 
+  function timeFromPointer(pointerEvent) {
+    const rect = pianoRoll.getBoundingClientRect();
+    return snapTime(((pointerEvent.clientX - rect.left) / Math.max(1, rect.width)) * timelineLength(), snapGrid());
+  }
+
+  function splitNoteAtPointer(index, pointerEvent) {
+    const event = state.notes[index];
+    if (!event) return;
+    const grid = snapGrid();
+    if (event.duration < grid * 2) {
+      setStatus("Note too short to cut.");
+      return;
+    }
+    const splitAt = clamp(timeFromPointer(pointerEvent), event.start + grid, event.start + event.duration - grid);
+    if (splitAt <= event.start || splitAt >= event.start + event.duration) {
+      setStatus("Note too short to cut at this position.");
+      return;
+    }
+    const firstDuration = splitAt - event.start;
+    const secondDuration = event.duration - firstDuration;
+    if (firstDuration < grid || secondDuration < grid) {
+      setStatus("Cut needs at least one grid step on both sides.");
+      return;
+    }
+    event.duration = firstDuration;
+    state.notes.push({
+      note: event.note,
+      velocity: event.velocity,
+      start: splitAt,
+      duration: secondDuration,
+    });
+    sortNotesKeepSelection();
+    const rightIndex = state.notes.findIndex((item) => item.note === event.note && item.start === splitAt && item.duration === secondDuration);
+    state.selectedIndex = rightIndex >= 0 ? rightIndex : index;
+    state.selectedIndices = new Set([state.selectedIndex]);
+    renderNotes();
+    setStatus(`Cut ${noteName(event.note)} at ${formatBarsBeats(splitAt, bpmInput?.value)}.`);
+  }
+
+  function bindEditorPan() {
+    if (!midiEditor) return;
+    midiEditor.addEventListener("pointerdown", (event) => {
+      if (!event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLeft = midiEditor.scrollLeft;
+      const startTop = midiEditor.scrollTop;
+      midiEditor.classList.add("is-panning");
+      midiEditor.setPointerCapture?.(event.pointerId);
+
+      function move(moveEvent) {
+        moveEvent.preventDefault();
+        midiEditor.scrollLeft = startLeft - (moveEvent.clientX - startX);
+        midiEditor.scrollTop = startTop - (moveEvent.clientY - startY);
+      }
+
+      function up() {
+        midiEditor.classList.remove("is-panning");
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      }
+
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+  }
+
+  function updateEditorModifierCursor(event = {}) {
+    const editingText = document.activeElement?.matches?.("input, select, textarea");
+    midiEditor?.classList.toggle("is-cutting", Boolean((event.ctrlKey || event.metaKey) && !editingText));
+  }
+
   function addNoteFromPointer(pointerEvent) {
     const { note, start } = noteFromPointer(pointerEvent);
     state.notes.push({
@@ -2104,6 +2517,72 @@ export function createSynthModule({
     clearSelection();
     renderNotes();
     setStatus("Selected MIDI notes deleted.");
+  }
+
+  function selectedNotesSorted() {
+    return [...state.selectedIndices]
+      .map((index) => state.notes[index])
+      .filter(Boolean)
+      .sort((a, b) => a.start - b.start || a.note - b.note);
+  }
+
+  function copySelection() {
+    const selected = selectedNotesSorted();
+    if (!selected.length) return false;
+    const minStart = Math.min(...selected.map((event) => event.start));
+    state.clipboardNotes = selected.map((event) => ({
+      note: event.note,
+      velocity: event.velocity,
+      startOffset: event.start - minStart,
+      duration: event.duration,
+    }));
+    setInsertTime(minStart, true);
+    setStatus(`Copied ${state.clipboardNotes.length} MIDI note${state.clipboardNotes.length === 1 ? "" : "s"}.`);
+    return true;
+  }
+
+  function selectInsertedNotes(insertedKeys) {
+    const wanted = new Set(insertedKeys);
+    const selected = new Set();
+    state.notes.forEach((event, index) => {
+      const key = `${event.note}:${event.start}:${event.duration}:${event.velocity}`;
+      if (wanted.has(key)) selected.add(index);
+    });
+    state.selectedIndices = selected;
+    state.selectedIndex = selected.size ? [...selected][0] : null;
+    updateInspector();
+  }
+
+  function pasteClipboard(targetTime = state.insertTime) {
+    if (!state.clipboardNotes.length) return false;
+    const pasteStart = clamp(snapTime(targetTime, snapGrid()), 0, timelineLength());
+    const insertedKeys = [];
+    state.clipboardNotes.forEach((clip) => {
+      const event = clampNoteToTimeline({
+        note: clamp(clip.note, LOW_NOTE, HIGH_NOTE),
+        velocity: clamp(Number(clip.velocity || 100), 1, 127),
+        start: pasteStart + clip.startOffset,
+        duration: Math.max(snapGrid(), clip.duration),
+      });
+      state.notes.push(event);
+      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}`);
+    });
+    sortNotesKeepSelection();
+    selectInsertedNotes(insertedKeys);
+    const span = Math.max(...state.clipboardNotes.map((event) => event.startOffset + event.duration), snapGrid());
+    setInsertTime(pasteStart + span, true);
+    renderNotes();
+    setStatus(`Pasted ${state.clipboardNotes.length} MIDI note${state.clipboardNotes.length === 1 ? "" : "s"}.`);
+    if (state.playing) resyncAfterTimelineChange();
+    return true;
+  }
+
+  function duplicateSelection() {
+    const selected = selectedNotesSorted();
+    if (!selected.length) return false;
+    const maxEnd = Math.max(...selected.map((event) => event.start + event.duration));
+    copySelection();
+    return pasteClipboard(maxEnd);
   }
 
   function noteOn(note, velocity) {
@@ -2266,6 +2745,36 @@ export function createSynthModule({
     state.playbackVoices.clear();
   }
 
+  function tapeStopSettings() {
+    return {
+      enabled: synthTapeStopEnable?.value === "on",
+      duration: 0.16 + (Number(synthTapeStopTimeInput?.value || 45) / 100) * 1.9,
+      depth: Number(synthTapeStopDepthInput?.value || 28),
+      curve: Number(synthTapeStopCurveInput?.value || 62) / 100,
+    };
+  }
+
+  function tapeStopPlaybackVoices() {
+    const settings = tapeStopSettings();
+    if (!settings.enabled || !state.playbackVoices.size) {
+      stopPlaybackVoices();
+      return false;
+    }
+    const time = state.context?.currentTime || 0;
+    state.playbackVoices.forEach((voice) => {
+      if (typeof voice.tapeStop === "function") {
+        voice.tapeStop({ time, duration: settings.duration, depth: settings.depth, curve: settings.curve });
+      } else {
+        voice.stop(time, false);
+      }
+    });
+    const clearTimer = window.setTimeout(() => {
+      state.playbackVoices.clear();
+    }, Math.ceil((settings.duration + 0.16) * 1000));
+    state.playbackTimers.push(clearTimer);
+    return true;
+  }
+
   function stopActiveVoicesHard() {
     state.activeVoices.forEach((voices) => {
       voices.forEach((voice) => voice.stop(state.context?.currentTime || undefined, true));
@@ -2273,12 +2782,12 @@ export function createSynthModule({
     state.activeVoices.clear();
   }
 
-  function clearPlayback() {
+  function clearPlayback({ keepVoices = false } = {}) {
     state.playbackTimers.forEach((timer) => window.clearTimeout(timer));
     state.playbackTimers = [];
     window.clearTimeout(state.loopTimer);
     state.loopTimer = null;
-    stopPlaybackVoices();
+    if (!keepVoices) stopPlaybackVoices();
     stopPlayhead();
   }
 
@@ -2320,13 +2829,15 @@ export function createSynthModule({
     state.playing = false;
     state.externalSync = false;
     state.playbackCycle += 1;
-    clearPlayback();
+    const tapeStopped = tapeStopSettings().enabled && state.playbackVoices.size > 0;
+    clearPlayback({ keepVoices: tapeStopped });
+    if (tapeStopped) tapeStopPlaybackVoices();
     stopActiveVoicesHard();
     if (playButton) {
       playButton.textContent = "▶ Play";
       playButton.classList.remove("is-active");
     }
-    setStatus("MIDI loop stopped.");
+    setStatus(tapeStopped ? "MIDI loop tape-stopped." : "MIDI loop stopped.");
   }
 
   function startPlayback() {
@@ -2352,6 +2863,9 @@ export function createSynthModule({
     state.externalSync = true;
     state.playbackCycle += 1;
     clearPlayback();
+    state.clockLoopPosition = loopStartSeconds();
+    state.clockUpdatedAt = state.context.currentTime;
+    state.clockStepSeconds = snapGrid();
     if (playButton) {
       playButton.textContent = "■ Stop";
       playButton.classList.add("is-active");
@@ -2381,8 +2895,9 @@ export function createSynthModule({
     const clockTimer = window.setTimeout(() => {
       if (!state.playing || !state.externalSync) return;
       state.clockLoopPosition = stepPosition;
-      state.clockUpdatedAt = scheduledTime;
+      state.clockUpdatedAt = state.context.currentTime;
       state.clockStepSeconds = stepSeconds;
+      startPlayhead();
     }, clockUpdateDelay * 1000);
     state.playbackTimers.push(clockTimer);
     state.clockStepSeconds = stepSeconds;
@@ -2446,6 +2961,86 @@ export function createSynthModule({
     }));
   }
 
+  function functionalProgressions(scaleName, bassDegrees = []) {
+    const progressions = {
+      major: [
+        [0, 4, 5, 3], // I V vi IV
+        [0, 5, 3, 4], // I vi IV V
+        [0, 3, 1, 4], // I IV ii V
+        [5, 3, 0, 4], // vi IV I V
+        [0, 2, 5, 4], // I iii vi V
+      ],
+      minor: [
+        [0, 5, 3, 4], // i VI iv V/v
+        [0, 6, 5, 4], // i VII VI V
+        [0, 2, 5, 4], // i III VI V
+        [0, 3, 4, 0], // i iv v i
+        [5, 3, 0, 4], // VI iv i v
+      ],
+      dorian: [
+        [0, 3, 4, 0],
+        [0, 5, 3, 4],
+        [0, 1, 3, 4],
+        [0, 6, 3, 0],
+      ],
+      phrygian: [
+        [0, 1, 3, 0],
+        [0, 5, 1, 0],
+        [0, 3, 1, 4],
+        [1, 0, 5, 1],
+      ],
+      pentatonic: [
+        [0, 3, 2, 4],
+        [0, 4, 3, 2],
+        [0, 2, 3, 0],
+        [3, 0, 4, 2],
+      ],
+    };
+    const palette = progressions[scaleName] || progressions.minor;
+    if (bassDegrees.length >= 2 && chance(0.52)) {
+      const guided = bassDegrees
+        .slice(0, 4)
+        .map((degree) => ((Math.round(degree) % (SCALES[scaleName] || SCALES.minor).length) + (SCALES[scaleName] || SCALES.minor).length) % (SCALES[scaleName] || SCALES.minor).length);
+      while (guided.length < 4) guided.push(palette[0][guided.length % palette[0].length]);
+      return [guided, ...palette];
+    }
+    return palette;
+  }
+
+  function chordFunction(degree, scaleName) {
+    const normalized = ((Math.round(degree) % 7) + 7) % 7;
+    if (normalized === 0) return "tonic";
+    if (normalized === 4) return "dominant";
+    if (normalized === 3 || normalized === 5 || normalized === 1) return "subdominant";
+    if (scaleName === "phrygian" && normalized === 1) return "color";
+    return "passing";
+  }
+
+  function harmonyVoicing(degree, scaleName, { density = 0.5, isPad = false, barIndex = 0 } = {}) {
+    const role = chordFunction(degree, scaleName);
+    let shape;
+    if (role === "dominant") {
+      shape = chance(0.62 + density * 0.24) ? [0, 2, 4, 6] : [0, 2, 4];
+      if (!isPad && chance(0.24 + density * 0.24)) shape = [0, 3, 4, 6];
+    } else if (role === "tonic") {
+      shape = chance(isPad ? 0.48 : 0.28) ? [0, 2, 4, 8] : [0, 2, 4];
+      if (density > 0.68 && chance(0.34)) shape = [0, 2, 4, 6, 8];
+    } else if (role === "subdominant") {
+      shape = chance(0.34 + density * 0.22) ? [0, 2, 5] : [0, 2, 4];
+      if (!isPad && chance(0.22)) shape = [0, 3, 4];
+    } else if (role === "color") {
+      shape = choose([[0, 2, 4], [0, 1, 4], [0, 3, 5]]);
+    } else {
+      shape = choose([[0, 2, 4], [0, 2, 4, 6], [0, 3, 4]]);
+    }
+    const inversion = barIndex % 2 === 1 && role !== "tonic"
+      ? choose([1, 1, 2])
+      : chance(0.2 + density * 0.18)
+        ? choose([1, 2])
+        : 0;
+    return { shape, inversion, role };
+  }
+
   function generateMidiPhrase() {
     const { rootNote, scaleName, intervals } = harmonicContext();
     const grid = snapGrid();
@@ -2458,6 +3053,9 @@ export function createSynthModule({
     const octaveOffset = generateOctaveOffset();
     const density = generateDensityAmount();
     const phraseLength = Math.max(grid, loopEnd - loopStart);
+    const bassContext = generationBassContext();
+    const loopContext = existingLoopContext(loopStart, loopEnd, grid);
+    const contextWeight = (bassContext.hasBass ? 0.24 : 0) + (loopContext.hasLoop ? 0.18 : 0);
     const phraseNotes = [];
     const motifs = [
       [0, 2, 4, 2, 0, 3, 4, 5],
@@ -2476,18 +3074,24 @@ export function createSynthModule({
         : [[0, 1, 3, 4, 6], [0, 2, 3, 5, 7], [0, 2, 4, 5, 7], [1, 2, 4, 6], [0, 3, 5, 6, 7], [0, 2, 3, 6], [1, 3, 4, 7], [0, 1, 4, 7]];
     const motif = choose(motifs);
     const rhythm = choose(rhythmPatterns);
-    const phraseMode = isBassSound ? choose(["motif", "answer", "skip"]) : choose(["motif", "answer", "arp", "skip", "chords"]);
+    const phraseMode = isBassSound
+      ? choose(["motif", "answer", "skip"])
+      : choose(["arp", "arp", "chords", "chords", "chords", "chordArp", "chordArp", "motif", "answer"]);
     const baseOctave = (isBassSound ? 0 : isPadSound ? 3 : 2) + octaveOffset;
     const root = isBassSound ? rootNote : rootNote + 12;
+    const counterpointSteps = Array.from(new Set([
+      ...Array.from(bassContext.counterSteps),
+      ...Array.from(loopContext.steps),
+    ])).filter((step) => step >= 0 && step < 16).sort((a, b) => a - b);
+    const contextualAnswerSteps = Array.from(new Set([
+      ...Array.from(bassContext.answerSteps),
+      ...Array.from(bassContext.counterSteps),
+    ]))
+      .filter((step) => step >= 0 && step < 16)
+      .sort((a, b) => a - b);
+    const bassDegrees = Array.from(bassContext.active.values()).map((step) => step.degree);
 
-    const chordProgressions = [
-      [0, 5, 3, 4],
-      [0, 3, 4, 5],
-      [0, 4, 5, 3],
-      [5, 3, 0, 4],
-      [0, 2, 5, 4],
-      [0, 5, 6, 4],
-    ];
+    const chordProgressions = functionalProgressions(scaleName, bassDegrees);
     const chordRhythms = [
       [0],
       [0, 4],
@@ -2495,43 +3099,104 @@ export function createSynthModule({
       [0, 2, 4, 6],
       [0, 3, 4, 7],
       [0, 2, 5],
+      [0, 3, 7, 10],
+      [0, 2, 5, 8, 11],
+      [0, 4, 6, 9, 12, 14],
+      [1, 4, 7, 10, 13],
     ];
-    const shouldGenerateChords = !isBassSound && (isPadSound || phraseMode === "chords" || chance(0.12 + density * 0.28));
+    const arpOrders = [
+      [0, 1, 2, 1],
+      [0, 2, 1, 2],
+      [0, 1, 2, 3, 2, 1],
+      [0, 2, 3, 1, 2, 0],
+      [0, 1, 2, 4, 3, 2, 1, 0],
+    ];
+    const shouldGenerateStructured = !isBassSound
+      && (isPadSound || ["arp", "chords", "chordArp"].includes(phraseMode) || chance(0.46 + density * 0.46));
 
-    if (shouldGenerateChords) {
+    if (shouldGenerateStructured) {
       const progression = choose(chordProgressions);
-      const chordRhythm = choose(chordRhythms);
+      let chordRhythm = choose(chordRhythms);
+      if (counterpointSteps.length && chance(0.7 + contextWeight)) {
+        chordRhythm = Array.from(new Set([
+          ...counterpointSteps.slice(0, isPadSound ? 4 : 7),
+          ...(isPadSound ? [0, 8] : [0, 4, 8, 12]),
+        ])).sort((a, b) => a - b);
+      }
       const chordRoot = rootNote;
-      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset;
-      const chordShape = choose([[0, 2, 4], [0, 2, 4, 6], [0, 3, 4], [0, 2, 5]]);
-      const stepDuration = bar / 8;
+      const loopRegisterShift = loopContext.hasLoop && loopContext.averageNote < 58 ? -1 : 0;
+      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset + loopRegisterShift;
+      const stepDuration = bar / 16;
+      const patternKind = isPadSound
+        ? "chords"
+        : phraseMode === "chordArp"
+          ? choose(["chords", "arp"])
+          : phraseMode === "arp" || phraseMode === "chords"
+            ? phraseMode
+            : choose(["arp", "chords"]);
 
       for (let barStart = 0; barStart < phraseLength - grid / 2; barStart += bar) {
         const barIndex = Math.floor(barStart / bar);
-        const chordDegree = progression[barIndex % progression.length];
-        const inversion = barIndex % 2 === 1 && chance(0.45 + density * 0.25) ? choose([1, 2]) : 0;
-        chordRhythm.forEach((rhythmStep, hitIndex) => {
-          const position = barStart + rhythmStep * stepDuration;
-          if (position >= phraseLength - grid / 2) return;
-          if (hitIndex > 0 && density < 0.45 && chance(0.58 - density)) return;
-          const nextStep = chordRhythm[hitIndex + 1] ?? 8;
-          const rawDuration = Math.max(grid, (nextStep - rhythmStep) * stepDuration * choose([0.72, 0.88, 1]));
-          const duration = Math.min(rawDuration, phraseLength - position);
-          const strongHit = rhythmStep === 0 || rhythmStep === 4;
-          const velocity = strongHit
-            ? Math.round(86 + Math.random() * 20)
-            : Math.round(58 + Math.random() * 24);
-
-          chordShape.forEach((shapeDegree, chordIndex) => {
-            const voicedDegree = chordDegree + shapeDegree + (chordIndex < inversion ? 7 : 0);
-            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0);
-            pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, Math.max(46, velocity - chordIndex * 7), loopStart + position, duration);
+        const chordDegree = progression[barIndex % progression.length] ?? 0;
+        const { shape: chordShape, inversion, role: harmonicRole } = harmonyVoicing(chordDegree, scaleName, { density, isPad: isPadSound, barIndex });
+        if (patternKind === "arp") {
+          const order = choose(arpOrders);
+          const arpSteps = counterpointSteps.length && chance(0.72 + contextWeight)
+            ? Array.from(new Set([...counterpointSteps, ...contextualAnswerSteps])).slice(0, 10)
+            : choose([[0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 6, 8, 11, 14], [0, 2, 5, 7, 10, 12, 15], [1, 3, 4, 7, 9, 11, 14]]);
+          arpSteps.forEach((rhythmStep, hitIndex) => {
+            const position = barStart + rhythmStep * stepDuration;
+            if (position >= phraseLength - grid / 2) return;
+            if (hitIndex > 2 && density < 0.45 && chance(0.46 - density)) return;
+            const chordIndex = order[hitIndex % order.length] % chordShape.length;
+            const accent = rhythmStep === 0 || rhythmStep === 4 || rhythmStep === 8 || rhythmStep === 12;
+            const ghost = [3, 7, 11, 15].includes(rhythmStep);
+            const velocity = accent
+              ? Math.round(100 + Math.random() * 18)
+              : ghost
+                ? Math.round(48 + Math.random() * 20)
+                : Math.round(70 + Math.random() * 24);
+            const duration = Math.min(grid * choose([0.45, 0.72, 1, 1.35]), phraseLength - position);
+            const voicedDegree = chordDegree + chordShape[chordIndex] + (chordIndex < inversion ? 7 : 0);
+            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0) + (hitIndex > 3 && chance(0.32 + density * 0.26) ? 1 : 0);
+            pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, velocity, loopStart + position, duration);
           });
-
-          if (!isPadSound && chance(density * 0.42) && position + grid < phraseLength) {
-            pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + choose([7, 9, 11]), chordOctave, Math.max(50, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+          if (chance((harmonicRole === "dominant" ? 0.48 : 0.32) + density * 0.38)) {
+            const stabStep = choose(harmonicRole === "dominant" ? [6, 8, 12] : [0, 4, 8]);
+            const position = barStart + stabStep * stepDuration;
+            const duration = Math.min(grid * choose([1, 1.5, 2]), phraseLength - position);
+            chordShape.slice(0, 3).forEach((shapeDegree, chordIndex) => {
+              pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + shapeDegree, chordOctave, Math.max(54, 88 - chordIndex * 8), loopStart + position, duration);
+            });
           }
-        });
+        } else {
+          chordRhythm.forEach((rhythmStep, hitIndex) => {
+            const position = barStart + rhythmStep * stepDuration;
+            if (position >= phraseLength - grid / 2) return;
+            if (hitIndex > 0 && density < 0.45 && chance(0.58 - density)) return;
+            const nextStep = chordRhythm[hitIndex + 1] ?? 16;
+            const rawDuration = Math.max(grid, (nextStep - rhythmStep) * stepDuration * choose([0.55, 0.72, 0.88, 1]));
+            const duration = Math.min(rawDuration, phraseLength - position);
+            const strongHit = rhythmStep === 0 || rhythmStep === 4 || rhythmStep === 8 || rhythmStep === 12;
+            const offBeatHit = [2, 6, 10, 14].includes(rhythmStep);
+            const velocity = strongHit
+              ? Math.round(96 + Math.random() * 20)
+              : offBeatHit
+                ? Math.round(74 + Math.random() * 26)
+                : Math.round(54 + Math.random() * 24);
+
+            chordShape.forEach((shapeDegree, chordIndex) => {
+              const voicedDegree = chordDegree + shapeDegree + (chordIndex < inversion ? 7 : 0);
+              const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0);
+              pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, Math.max(42, velocity - chordIndex * 7), loopStart + position, duration);
+            });
+
+            if (!isPadSound && chance((harmonicRole === "dominant" ? 0.28 : 0.14) + density * 0.46) && position + grid < phraseLength) {
+              const tension = harmonicRole === "dominant" ? choose([6, 8, 9]) : choose([7, 8, 11]);
+              pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + tension, chordOctave, Math.max(48, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+            }
+          });
+        }
       }
 
       if (phraseNotes.length) {
@@ -2540,7 +3205,10 @@ export function createSynthModule({
         state.selectedIndex = null;
         sortNotesKeepSelection();
         renderNotes();
-        setStatus(`Generated ${phraseNotes.length} chord notes in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
+        const contextLabel = bassContext.hasBass || loopContext.hasLoop
+          ? ` using ${bassContext.hasBass ? "bass counterline" : ""}${bassContext.hasBass && loopContext.hasLoop ? " + " : ""}${loopContext.hasLoop ? "loop context" : ""}`
+          : "";
+        setStatus(`Generated ${phraseNotes.length} ${patternKind === "arp" ? "accent arp" : "accent chord"} notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
         return;
       }
     }
@@ -2553,38 +3221,75 @@ export function createSynthModule({
       const strongBeat = stepIndex % 4 === 0;
       const pickup = barStep === 14 || barStep === 15;
       const syncopation = [3, 6, 7, 10, 11, 14].includes(barStep);
+      const context = contextualRhythmStep(stepIndex, bassContext, loopContext);
+      if (!isBassSound && context.bassAvoid && !context.loopHit && !strongBeat && chance(0.42 - density * 0.12)) continue;
       if (!isPadSound && !strongBeat && density < 0.28 && chance(0.72 - density * 1.8)) continue;
       const shouldPlay = isPadSound
-        ? rhythm.includes(phraseStep) && chance(0.16 + density * 0.84)
+        ? (rhythm.includes(phraseStep) || context.bassCounter || context.loopHit) && chance(0.16 + density * 0.84 + contextWeight)
         : (rhythm.includes(phraseStep) && chance(0.08 + density * 0.92))
           || (strongBeat && chance(0.12 + density * 0.48))
-          || (syncopation && chance(isBassSound ? density * 0.34 : density * 0.62));
+          || (syncopation && chance(isBassSound ? density * 0.34 : density * 0.62))
+          || (context.bassHit && chance(isBassSound ? 0.34 + density * 0.48 + contextWeight : 0.22 + density * 0.36 + contextWeight))
+          || (context.bassCounter && chance(isBassSound ? 0.08 + density * 0.24 : 0.42 + density * 0.54))
+          || (context.bassAnswer && chance(isBassSound ? 0.08 + density * 0.24 : 0.16 + density * 0.36))
+          || (context.loopHit && chance(0.2 + density * 0.42));
       if (!shouldPlay) continue;
 
       let degree = strongBeat
         ? choose([0, 0, 2, 4, 5])
         : motif[stepIndex % motif.length];
+      if (context.bassHit) {
+        degree = isBassSound
+          ? context.bassHit.degree
+          : context.bassHit.degree + choose(isPadSound ? [2, 4, 6, 8] : [2, 4, 5, 6, 8]);
+      } else if ((context.bassCounter || context.bassAnswer) && !isBassSound) {
+        const bassDegree = nearestBassDegree(barStep, bassContext);
+        degree = bassDegree + choose(context.bassCounter ? [2, 4, 5, -2] : [1, 2, 4, -1]);
+      }
       if (phraseMode === "answer" && beatIndex >= 4) degree += choose([1, 2, -1]);
       if (phraseMode === "skip" && !strongBeat) degree += choose([-2, 0, 3]);
+      const velocityBoost = context.bassAccent ? 8 : context.loopHit ? 4 : 0;
       const velocity = strongBeat
         ? Math.round(98 + Math.random() * 16)
         : pickup
           ? Math.round(62 + Math.random() * 26)
-          : Math.round(68 + Math.random() * 32);
+          : Math.round(68 + Math.random() * 32 + velocityBoost);
       const duration = isPadSound
         ? Math.min(bar, phraseLength - position)
         : Math.min(grid * choose(phraseMode === "arp" ? [0.5, 1, 1, 1, 2] : [0.5, 1, 1, 2, 3]), phraseLength - position);
 
       if (isPadSound) {
-        const chordDegrees = choose([[0, 2, 4], [0, 3, 4], [0, 2, 5]]);
+        const bassDegree = context.bassHit?.degree ?? nearestBassDegree(barStep, bassContext);
+        const padDegree = context.bassHit || context.bassCounter || context.bassAnswer
+          ? bassDegree + choose([2, 4, 6])
+          : degree;
+        const { shape: chordDegrees, inversion } = harmonyVoicing(padDegree, scaleName, { density, isPad: true, barIndex: Math.floor(position / bar) });
         chordDegrees.forEach((offset, chordIndex) => {
-          pushGeneratedNote(phraseNotes, root, intervals, degree + offset, baseOctave, velocity - chordIndex * 8, loopStart + position, duration);
+          const voicedDegree = padDegree + offset + (chordIndex < inversion ? 7 : 0);
+          const voicedOctave = baseOctave - (chordIndex < inversion ? 1 : 0);
+          pushGeneratedNote(phraseNotes, root, intervals, voicedDegree, voicedOctave, velocity - chordIndex * 8, loopStart + position, duration);
         });
         continue;
       }
 
-      const noteOctave = baseOctave + (beatIndex > 3 && !isBassSound && chance(0.34) ? 1 : 0);
+      const noteRegisterShift = loopContext.hasLoop && loopContext.averageNote < 55 && !isBassSound ? -1 : 0;
+      const noteOctave = baseOctave + noteRegisterShift + (beatIndex > 3 && !isBassSound && chance(0.34) ? 1 : 0);
       pushGeneratedNote(phraseNotes, root, intervals, degree, noteOctave, velocity, loopStart + position, duration);
+      if (!isBassSound && (strongBeat || context.bassCounter || context.loopHit) && chance(0.24 + density * 0.42 + contextWeight * 0.35)) {
+        const compactShape = choose([[2], [4], [2, 4], [2, 5], [4, 6]]);
+        compactShape.forEach((offset, chordIndex) => {
+          pushGeneratedNote(
+            phraseNotes,
+            root,
+            intervals,
+            degree + offset,
+            noteOctave - (chordIndex > 0 && chance(0.28) ? 1 : 0),
+            Math.max(46, velocity - 10 - chordIndex * 8),
+            loopStart + position,
+            Math.min(duration, grid * choose([1, 1.5, 2])),
+          );
+        });
+      }
       if (!isBassSound && phraseMode === "arp" && strongBeat && position + grid < phraseLength && chance(0.08 + density * 0.86)) {
         pushGeneratedNote(phraseNotes, root, intervals, degree + choose([2, 4, 5]), noteOctave, Math.max(62, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
       }
@@ -2610,7 +3315,10 @@ export function createSynthModule({
     state.selectedIndex = null;
     sortNotesKeepSelection();
     renderNotes();
-    setStatus(`Generated ${phraseNotes.length} MIDI notes in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
+    const contextLabel = bassContext.hasBass || loopContext.hasLoop
+      ? ` using ${bassContext.hasBass ? "bass counterline" : ""}${bassContext.hasBass && loopContext.hasLoop ? " + " : ""}${loopContext.hasLoop ? "loop context" : ""}`
+      : "";
+    setStatus(`Generated ${phraseNotes.length} MIDI notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
   }
 
   function init() {
@@ -2640,6 +3348,7 @@ export function createSynthModule({
     pianoRoll?.addEventListener("click", (event) => {
       if (event.target.closest(".midi-note-block")) return;
       if (state.tool !== "draw") return;
+      setInsertTime(timeFromPointer(event), true);
       addNoteFromPointer(event);
     });
     pianoRoll?.addEventListener("pointerdown", (event) => {
@@ -2672,6 +3381,7 @@ export function createSynthModule({
         window.removeEventListener("pointermove", draw);
         window.removeEventListener("pointerup", up);
         if (Math.abs(right - left) < 4 && Math.abs(bottom - top) < 4) {
+          setInsertTime(timeFromPointer(upEvent), true);
           clearSelection();
           renderNotes();
           return;
@@ -2727,18 +3437,44 @@ export function createSynthModule({
       renderNotes();
     }));
     [
+      synthLevelInput,
+      synthCutoffInput,
+      synthResonanceInput,
+      synthDriveInput,
+      synthAttackInput,
+      synthReleaseInput,
       synthReverbInput,
       synthReverbSizeInput,
       synthDelayInput,
       synthTapeSpeedInput,
       synthDelayFeedbackInput,
       synthAdaFlangerInput,
-      synthJetFlangerInput,
+      synthLowpassInput,
       synthJunoChorusInput,
+      ...synthLfoRows.flatMap((row) => [
+        row.querySelector(".synth-lfo-target"),
+        row.querySelector(".synth-lfo-rate"),
+        row.querySelector(".synth-lfo-depth"),
+      ]),
     ].forEach((control) => control?.addEventListener("input", () => {
+      if (lfoControlledInputs.includes(control)) control.dataset.lfoBaseValue = control.value;
       ensureAudio();
+      if (control === synthReverbSizeInput) scheduleReverbImpulseUpdate(false);
       updateSynthFx();
     }));
+    synthReverbSizeInput?.addEventListener("change", () => {
+      ensureAudio();
+      scheduleReverbImpulseUpdate(true);
+      updateSynthFx();
+    });
+    synthLfoRows.forEach((row) => {
+      [row.querySelector(".synth-lfo-target"), row.querySelector(".synth-lfo-rate")].forEach((control) => {
+        control?.addEventListener("change", () => {
+          ensureAudio();
+          updateSynthFx();
+        });
+      });
+    });
     inputSelect?.addEventListener("change", () => {
       state.selectedInputId = inputSelect.value;
       bindInput();
@@ -2764,11 +3500,37 @@ export function createSynthModule({
     });
     userPcmSelect?.addEventListener("change", loadSelectedUserPcm);
     userPcmDeleteButton?.addEventListener("click", deleteSelectedUserPcm);
-    loadPcmPreset(preset());
-    restoreUserPcm();
+    bindEditorPan();
+    if (userPcmName) userPcmName.textContent = "Drop WAV/AIFF";
+    setStatus("User PCM library is idle. Drop a C4 WAV/AIFF or choose a saved PCM when needed.");
     window.addEventListener("keydown", (event) => {
-      if (!state.selectedIndices.size) return;
+      updateEditorModifierCursor(event);
       if (event.target?.matches?.("input, select, textarea")) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === "c") {
+        if (copySelection()) event.preventDefault();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && key === "v") {
+        if (pasteClipboard()) event.preventDefault();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && key === "d") {
+        event.preventDefault();
+        duplicateSelection();
+        return;
+      }
+      if (event.key === "+" || event.key === "=" || event.code === "NumpadAdd") {
+        if (event.ctrlKey || event.metaKey) return;
+        if (event.altKey ? stepMidiVerticalZoom(1) : stepMidiZoom(1)) event.preventDefault();
+        return;
+      }
+      if (event.key === "-" || event.key === "_" || event.code === "NumpadSubtract") {
+        if (event.ctrlKey || event.metaKey) return;
+        if (event.altKey ? stepMidiVerticalZoom(-1) : stepMidiZoom(-1)) event.preventDefault();
+        return;
+      }
+      if (!state.selectedIndices.size) return;
       if (event.key === "Backspace" || event.key === "Delete") {
         event.preventDefault();
         deleteSelection();
@@ -2790,10 +3552,15 @@ export function createSynthModule({
       if (event.key === "ArrowUp") nudgeSelection({ pitch: event.shiftKey ? 12 : 1 });
       if (event.key === "ArrowDown") nudgeSelection({ pitch: event.shiftKey ? -12 : -1 });
     });
+    window.addEventListener("keyup", updateEditorModifierCursor);
+    window.addEventListener("blur", () => updateEditorModifierCursor());
+    root.addEventListener("focusin", () => updateEditorModifierCursor());
   }
 
   return {
+    getSnapshot: createSynthSnapshot,
     init,
+    loadSnapshot: applySynthSnapshot,
     play: startPlayback,
     playSynced: startSyncedPlayback,
     clockStep,

@@ -343,6 +343,23 @@ export function createBassModule({
     };
   }
 
+  function getPatternContext() {
+    return {
+      rootNote: Number(rootSelect?.value || 45),
+      scaleName: scaleSelect?.value || "minor",
+      octaveOffset: Number(octaveSelect?.value || 0),
+      stepCount: STEP_COUNT,
+      pattern: state.pattern.map((step, index) => ({
+        index,
+        active: Boolean(step.active),
+        degree: clampDegree(step.degree, scaleSelect?.value),
+        tune: normalizeTune(step.tune),
+        tie: Boolean(step.tie),
+        accent: Boolean(step.accent),
+      })),
+    };
+  }
+
   function applyBassSnapshot(snapshot) {
     if (!snapshot) return;
     const controls = snapshot.controls || {};
@@ -964,5 +981,18 @@ export function createBassModule({
     updatePerformanceButtons();
   }
 
-  return { init, loadSnapshotSlot, play, reset, resetMute, resetSolo, silence: stopActiveBass, stop, triggerStep };
+  return {
+    getPatternContext,
+    getSnapshot: createBassSnapshot,
+    init,
+    loadSnapshot: applyBassSnapshot,
+    loadSnapshotSlot,
+    play,
+    reset,
+    resetMute,
+    resetSolo,
+    silence: stopActiveBass,
+    stop,
+    triggerStep,
+  };
 }

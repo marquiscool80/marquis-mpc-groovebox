@@ -801,7 +801,7 @@ export function createSequencer({
       drop.className = "sample-drop";
       drop.innerHTML = `
         <input type="file" accept="audio/*">
-        <span>${track.fileName}</span>
+        <span>${track.fileName === "drop sample" ? "drop<br>sample" : track.fileName}</span>
       `;
 
       const sampleTools = document.createElement("div");
