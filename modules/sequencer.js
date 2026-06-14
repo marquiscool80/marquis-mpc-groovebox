@@ -9,8 +9,8 @@ const NORMAL_STEPS_PER_BEAT = 4;
 const SCHEDULER_LOOKAHEAD_MS = 25;
 const SCHEDULER_AHEAD_SECONDS = 0.12;
 const AHD_ATTACK_MAX = 0.08;
-const AHD_HOLD_MAX = 0.7;
-const AHD_DECAY_MAX = 0.85;
+const AHD_HOLD_MAX = 3.0;
+const AHD_DECAY_MAX = 1.4;
 
 function readStoredTrackSnapshots() {
   try {

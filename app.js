@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=prototype-repair4";
-import { createBassModule } from "./modules/bass-module.js?v=prototype-repair4";
-import { createKitStorage } from "./modules/kit-storage.js?v=prototype-repair4";
-import { createMixModule } from "./modules/mix-module.js?v=prototype-repair4";
-import { createSequencer } from "./modules/sequencer.js?v=prototype-repair4";
-import { createSynthModule } from "./modules/synth-module.js?v=prototype-repair4";
+import { createAudioEngine } from "./modules/audio-engine.js?v=long-808-hold1";
+import { createBassModule } from "./modules/bass-module.js?v=long-808-hold1";
+import { createKitStorage } from "./modules/kit-storage.js?v=long-808-hold1";
+import { createMixModule } from "./modules/mix-module.js?v=long-808-hold1";
+import { createSequencer } from "./modules/sequencer.js?v=long-808-hold1";
+import { createSynthModule } from "./modules/synth-module.js?v=long-808-hold1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -92,6 +92,7 @@ const kitNameInput = document.querySelector("#kitNameInput");
 const kitSelect = document.querySelector("#kitSelect");
 const kitLoadButton = document.querySelector("#kitLoadButton");
 const kitFolderButton = document.querySelector("#kitFolderButton");
+const kitDeleteButton = document.querySelector("#kitDeleteButton");
 const kitExportButton = document.querySelector("#kitExportButton");
 const kitImportButton = document.querySelector("#kitImportButton");
 const kitImportInput = document.querySelector("#kitImportInput");
@@ -278,7 +279,7 @@ function updateMemoryButtonStates() {
   [projectLoadButton, projectDuplicateButton, projectDeleteButton].forEach((button) => {
     if (button) button.disabled = !hasProject;
   });
-  [kitLoadButton, kitExportButton].forEach((button) => {
+  [kitLoadButton, kitDeleteButton, kitExportButton].forEach((button) => {
     if (button) button.disabled = !hasKit;
   });
 }
@@ -410,6 +411,16 @@ async function deleteProject(name) {
   await kitStorage.deleteProject(name);
   await refreshProjectList();
   setProjectStatus(`Projekt "${name}" gelöscht.`);
+}
+
+async function deleteKit(name) {
+  if (!name) {
+    setKitStatus("Bitte zuerst ein Kit wählen.");
+    return;
+  }
+  await kitStorage.deleteKit(name);
+  await refreshKitList();
+  setKitStatus(`Kit "${name}" gelöscht.`);
 }
 
 function safeFileName(value) {
@@ -752,6 +763,15 @@ kitLoadButton?.addEventListener("click", async () => {
   } catch (error) {
     console.error(error);
     setKitStatus("Kit konnte nicht geladen werden.");
+  }
+});
+
+kitDeleteButton?.addEventListener("click", async () => {
+  try {
+    await deleteKit(kitSelect.value);
+  } catch (error) {
+    console.error(error);
+    setKitStatus("Kit konnte nicht gelöscht werden.");
   }
 });
 

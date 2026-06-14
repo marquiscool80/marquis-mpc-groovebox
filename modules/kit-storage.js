@@ -45,6 +45,13 @@ export function createKitStorage() {
     return requestToPromise(objectStore.get(name));
   }
 
+  async function deleteKit(name) {
+    if (!name) return;
+    const db = await dbPromise;
+    const objectStore = db.transaction(KIT_STORE, "readwrite").objectStore(KIT_STORE);
+    await requestToPromise(objectStore.delete(name));
+  }
+
   async function listKits() {
     const db = await dbPromise;
     const objectStore = db.transaction(KIT_STORE, "readonly").objectStore(KIT_STORE);
@@ -98,5 +105,5 @@ export function createKitStorage() {
     return item?.value || null;
   }
 
-  return { deleteProject, listKits, listProjects, loadKit, loadProject, loadSetting, saveKit, saveProject, saveSetting };
+  return { deleteKit, deleteProject, listKits, listProjects, loadKit, loadProject, loadSetting, saveKit, saveProject, saveSetting };
 }

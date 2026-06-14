@@ -1909,7 +1909,8 @@ select {
 .project-load-button,
 .project-duplicate-button,
 .sequence-export-button,
-.project-delete-button {
+.project-delete-button,
+.kit-delete-button {
   min-height: 40px;
   border: 1px solid rgba(143, 164, 158, 0.38);
   border-radius: 6px;
@@ -1934,7 +1935,8 @@ select {
 .project-load-button,
 .project-duplicate-button,
 .sequence-export-button,
-.project-delete-button {
+.project-delete-button,
+.kit-delete-button {
   padding: 0 12px;
   cursor: pointer;
   white-space: nowrap;
@@ -2090,7 +2092,8 @@ select {
   color: #c7d8d3;
 }
 
-.project-delete-button {
+.project-delete-button,
+.kit-delete-button {
   border-color: rgba(255, 96, 96, 0.56);
   color: #ffb0a8;
 }
