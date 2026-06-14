@@ -20,6 +20,7 @@ export function createAudioEngine() {
 
     const source = context.createBufferSource();
     const gain = context.createGain();
+    const panner = typeof context.createStereoPanner === "function" ? context.createStereoPanner() : null;
     const humanize = options.humanize !== false;
     const pitchDrift = humanize ? 2 ** ((Math.random() * 0.24 - 0.12) / 12) : 1;
     const gainDrift = humanize ? 0.94 + Math.random() * 0.12 : 1;
@@ -30,6 +31,8 @@ export function createAudioEngine() {
     source.playbackRate.value = Math.max(0.25, Math.min(4, Number(options.playbackRate || 1) * pitchDrift));
     const outputLevel = Math.max(0, Math.min(1, level * gainDrift));
     const attack = Math.max(0, Number(options.attack || 0));
+    const hold = Math.max(0, Number(options.hold || 0));
+    const decay = Math.max(0.001, Number(options.decay ?? options.release ?? 0.02));
     const sampleOffset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.001), Number(options.sampleOffset || 0)));
     const maxDuration = Number(options.duration || 0);
     const filterFrequency = Number(options.filterFrequency || 0);
@@ -43,25 +46,25 @@ export function createAudioEngine() {
       lastNode = filter;
     }
     lastNode.connect(gain);
-    gain.connect(drumFilter);
+    if (panner) {
+      panner.pan.value = Math.max(-1, Math.min(1, Number(options.pan || 0)));
+      gain.connect(panner).connect(drumFilter);
+    } else {
+      gain.connect(drumFilter);
+    }
     const startAt = context.currentTime + Math.max(0, Number(options.delay || 0) + timeDrift);
-    if (attack > 0.0005) {
-      gain.gain.setValueAtTime(0.0001, startAt);
-      gain.gain.linearRampToValueAtTime(outputLevel, startAt + attack);
-    } else {
-      gain.gain.setValueAtTime(outputLevel, startAt);
-    }
     let stopped = false;
-    if (maxDuration > 0) {
-      const duration = Math.max(0.008, Math.min(buffer.duration - sampleOffset, maxDuration));
-      const release = Math.max(0.001, Number(options.release || 0.008));
-      const fadeAt = startAt + Math.max(0.004, duration - release);
-      gain.gain.setValueAtTime(outputLevel, fadeAt);
-      gain.gain.exponentialRampToValueAtTime(0.0001, fadeAt + release);
-      source.start(startAt, sampleOffset, duration);
-    } else {
-      source.start(startAt, sampleOffset);
-    }
+    const remainingDuration = Math.max(0.008, buffer.duration - sampleOffset);
+    const envelopeDuration = Math.max(0.008, attack + hold + decay);
+    const duration = Math.max(0.008, Math.min(remainingDuration, maxDuration > 0 ? maxDuration : envelopeDuration));
+    const attackEnd = startAt + Math.min(attack, duration * 0.6);
+    const holdEnd = Math.min(startAt + duration, attackEnd + hold);
+    gain.gain.cancelScheduledValues(startAt);
+    gain.gain.setValueAtTime(0.0001, startAt);
+    gain.gain.linearRampToValueAtTime(outputLevel, attackEnd);
+    gain.gain.setValueAtTime(outputLevel, Math.max(attackEnd + 0.001, holdEnd));
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    source.start(startAt, sampleOffset, duration);
     source.onended = () => {
       stopped = true;
       options.onended?.();

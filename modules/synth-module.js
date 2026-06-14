@@ -733,6 +733,9 @@ function makeReverbImpulse(context, seconds = 4.2, decay = 4.8) {
 
 function createSynthFxBus(context) {
   const input = context.createGain();
+  const leveler = context.createDynamicsCompressor();
+  const output = context.createGain();
+  const limiter = context.createDynamicsCompressor();
   const dry = context.createGain();
   const reverb = context.createConvolver();
   const reverbGain = context.createGain();
@@ -756,6 +759,17 @@ function createSynthFxBus(context) {
   const junoDepthB = context.createGain();
 
   dry.gain.value = 1;
+  leveler.threshold.value = -18;
+  leveler.knee.value = 18;
+  leveler.ratio.value = 3.5;
+  leveler.attack.value = 0.012;
+  leveler.release.value = 0.18;
+  output.gain.value = 0.92;
+  limiter.threshold.value = -2.5;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.08;
   reverb.buffer = makeReverbImpulse(context);
   reverbGain.gain.value = 0;
   delay.delayTime.value = 0.34;
@@ -784,20 +798,22 @@ function createSynthFxBus(context) {
   junoDepthA.gain.value = 0;
   junoDepthB.gain.value = 0;
 
-  input.connect(dry).connect(context.destination);
-  input.connect(reverb).connect(reverbGain).connect(context.destination);
-  input.connect(delay);
+  input.connect(leveler);
+  leveler.connect(dry).connect(output);
+  leveler.connect(reverb).connect(reverbGain).connect(output);
+  leveler.connect(delay);
   delay.connect(delayTone);
-  delayTone.connect(delayGain).connect(context.destination);
+  delayTone.connect(delayGain).connect(output);
   delayTone.connect(delayDrive).connect(delayFeedback).connect(delay);
-  input.connect(adaDelay);
+  leveler.connect(adaDelay);
   adaDelay.connect(adaFeedback).connect(adaDelay);
-  adaDelay.connect(adaGain).connect(context.destination);
+  adaDelay.connect(adaGain).connect(output);
   adaLfo.connect(adaDepth).connect(adaDelay.delayTime);
-  input.connect(lowpass).connect(lowpassGain).connect(context.destination);
-  input.connect(junoDelayA).connect(junoGain);
-  input.connect(junoDelayB).connect(junoGain);
-  junoGain.connect(context.destination);
+  leveler.connect(lowpass).connect(lowpassGain).connect(output);
+  leveler.connect(junoDelayA).connect(junoGain);
+  leveler.connect(junoDelayB).connect(junoGain);
+  junoGain.connect(output);
+  output.connect(limiter).connect(context.destination);
   junoLfo.connect(junoDepthA).connect(junoDelayA.delayTime);
   junoLfo.connect(junoDepthB).connect(junoDelayB.delayTime);
   adaLfo.start();
@@ -805,6 +821,9 @@ function createSynthFxBus(context) {
 
   return {
     input,
+    leveler,
+    output,
+    limiter,
     dry,
     reverb,
     reverbGain,
@@ -1211,6 +1230,8 @@ export function createSynthModule({
     pcmBuffers: new Map(),
     pcmLoading: new Map(),
     snapshots: readStoredSynthSnapshots(),
+    activeSnapshotSlot: null,
+    previousSnapshotSlot: null,
   };
 
   const connectButton = root.querySelector(".midi-connect");
@@ -1233,6 +1254,8 @@ export function createSynthModule({
   const grooveTemplateSelect = root.querySelector(".midi-groove-template");
   const grooveAmountInput = root.querySelector(".midi-groove-amount");
   const synthLevelInput = root.querySelector(".synth-level");
+  const synthCompressorInput = root.querySelector(".synth-compressor");
+  const synthLimiterInput = root.querySelector(".synth-limiter");
   const synthCutoffInput = root.querySelector(".synth-cutoff");
   const synthResonanceInput = root.querySelector(".synth-resonance");
   const synthDriveInput = root.querySelector(".synth-drive");
@@ -1253,6 +1276,8 @@ export function createSynthModule({
   const synthLfoRows = [...root.querySelectorAll(".synth-lfo-row")];
   const lfoControlledInputs = [
     synthLevelInput,
+    synthCompressorInput,
+    synthLimiterInput,
     synthCutoffInput,
     synthResonanceInput,
     synthDriveInput,
@@ -1269,6 +1294,8 @@ export function createSynthModule({
   ].filter(Boolean);
   const lfoVisualTargets = [
     ["synthLevel", synthLevelInput, 0, 1.5],
+    ["synthCompressor", synthCompressorInput, 0, 1],
+    ["synthLimiter", synthLimiterInput, 0, 1],
     ["synthCutoff", synthCutoffInput, 0.2, 1.6],
     ["synthResonance", synthResonanceInput, 0, 2],
     ["synthDrive", synthDriveInput, 0, 2],
@@ -1295,7 +1322,6 @@ export function createSynthModule({
   const midiEditor = root.querySelector(".midi-editor");
   const gridArea = root.querySelector(".midi-grid-area");
   const keyboard = root.querySelector(".midi-keyboard");
-  const notesList = root.querySelector(".midi-notes-list");
   const toolButtons = [...root.querySelectorAll(".midi-tool")];
   const selectedNote = root.querySelector(".midi-selected-note");
   const selectedStart = root.querySelector(".midi-selected-start");
@@ -1393,6 +1419,8 @@ export function createSynthModule({
       synthCutoff: 0,
       synthResonance: 0,
       synthDrive: 0,
+      synthCompressor: 0,
+      synthLimiter: 0,
       synthLevel: 0,
       synthAttack: 0,
       synthRelease: 0,
@@ -1478,7 +1506,20 @@ export function createSynthModule({
     const ada = modulatedControlValue(synthAdaFlangerInput, 0, mods, "ada");
     const lowpassOpen = modulatedControlValue(synthLowpassInput, 100, mods, "lowpass");
     const juno = modulatedControlValue(synthJunoChorusInput, 0, mods, "juno");
+    const compressorAmount = modulatedControlValue(synthCompressorInput, 45, mods, "synthCompressor");
+    const limiterAmount = modulatedControlValue(synthLimiterInput, 70, mods, "synthLimiter");
     const delayTime = 0.62 * (0.16 / 0.62) ** tapeSpeed;
+    state.fx.leveler.threshold.setTargetAtTime(-8 - compressorAmount * 24, now, 0.04);
+    state.fx.leveler.knee.setTargetAtTime(24 - compressorAmount * 14, now, 0.04);
+    state.fx.leveler.ratio.setTargetAtTime(1.4 + compressorAmount * 6.6, now, 0.04);
+    state.fx.leveler.attack.setTargetAtTime(0.018 - compressorAmount * 0.014, now, 0.04);
+    state.fx.leveler.release.setTargetAtTime(0.22 - compressorAmount * 0.12, now, 0.04);
+    state.fx.output.gain.setTargetAtTime(1 - compressorAmount * 0.1 - limiterAmount * 0.08, now, 0.04);
+    state.fx.limiter.threshold.setTargetAtTime(-0.5 - limiterAmount * 8.5, now, 0.035);
+    state.fx.limiter.knee.setTargetAtTime(8 - limiterAmount * 8, now, 0.035);
+    state.fx.limiter.ratio.setTargetAtTime(4 + limiterAmount * 28, now, 0.035);
+    state.fx.limiter.attack.setTargetAtTime(0.008 - limiterAmount * 0.0065, now, 0.035);
+    state.fx.limiter.release.setTargetAtTime(0.14 - limiterAmount * 0.085, now, 0.035);
     state.fx.reverbGain.gain.setTargetAtTime(clamp(reverb + reverbSizeMotion * 0.16, 0, 1) * 0.74, now, 0.03);
     state.fx.delay.delayTime.setTargetAtTime(clamp(delayTime, 0.16, 0.62), now, 0.72);
     state.fx.delayTone.frequency.setTargetAtTime(1350 + tapeSpeed * 3300, now, 0.14);
@@ -1507,8 +1548,7 @@ export function createSynthModule({
   }
 
   function generateDensityAmount() {
-    const densityInput = document.querySelector("#densityInput");
-    return clamp(Number(densityInput?.value || 60) / 100, 0, 1);
+    return 0.6;
   }
 
   function sampleBuffersForPreset(targetPreset = preset()) {
@@ -1807,6 +1847,8 @@ export function createSynthModule({
         vzoom: vzoomSelect?.value || "1",
         program: programSelect?.value || "0",
         level: synthLevelInput?.value || "100",
+        compressor: synthCompressorInput?.value || "45",
+        limiter: synthLimiterInput?.value || "70",
         tapeStopEnable: synthTapeStopEnable?.value || "off",
         tapeStopTime: synthTapeStopTimeInput?.value || "45",
         tapeStopDepth: synthTapeStopDepthInput?.value || "28",
@@ -1821,7 +1863,7 @@ export function createSynthModule({
     };
   }
 
-  function applySynthSnapshot(snapshot) {
+  function applySynthSnapshot(snapshot, slotIndex = null) {
     if (!snapshot) return;
     const controls = snapshot.controls || {};
     if (barsInput) barsInput.value = controls.bars || "8";
@@ -1832,6 +1874,8 @@ export function createSynthModule({
     if (vzoomSelect) vzoomSelect.value = controls.vzoom || "1";
     if (programSelect) programSelect.value = controls.program || "0";
     if (synthLevelInput) synthLevelInput.value = controls.level || "100";
+    if (synthCompressorInput) synthCompressorInput.value = controls.compressor || "45";
+    if (synthLimiterInput) synthLimiterInput.value = controls.limiter || "70";
     if (synthTapeStopEnable) synthTapeStopEnable.value = controls.tapeStopEnable || "off";
     if (synthTapeStopTimeInput) synthTapeStopTimeInput.value = controls.tapeStopTime || "45";
     if (synthTapeStopDepthInput) synthTapeStopDepthInput.value = controls.tapeStopDepth || "28";
@@ -1847,6 +1891,11 @@ export function createSynthModule({
     clearSelection();
     renderNotes();
     if (state.playing) resyncAfterTimelineChange();
+    if (Number.isFinite(slotIndex) && state.activeSnapshotSlot !== slotIndex) {
+      state.previousSnapshotSlot = state.activeSnapshotSlot;
+    }
+    state.activeSnapshotSlot = Number.isFinite(slotIndex) ? slotIndex : null;
+    renderSnapshots();
     setStatus(`Loaded synth snapshot with ${state.notes.length} notes.`);
   }
 
@@ -2162,7 +2211,7 @@ export function createSynthModule({
     snapshotRoot.innerHTML = "";
     state.snapshots.forEach((snapshot, slotIndex) => {
       const button = document.createElement("button");
-      button.className = `snapshot-slot${snapshot ? " is-saved" : ""}`;
+      button.className = `snapshot-slot${snapshot ? " is-saved" : ""}${state.activeSnapshotSlot === slotIndex ? " is-active" : ""}${state.previousSnapshotSlot === slotIndex ? " is-previous" : ""}`;
       button.type = "button";
       button.textContent = String(slotIndex + 1);
       button.title = snapshot
@@ -2171,6 +2220,8 @@ export function createSynthModule({
       button.addEventListener("click", (event) => {
         if (event.altKey) {
           state.snapshots[slotIndex] = null;
+          if (state.activeSnapshotSlot === slotIndex) state.activeSnapshotSlot = null;
+          if (state.previousSnapshotSlot === slotIndex) state.previousSnapshotSlot = null;
           writeStoredSynthSnapshots(state.snapshots);
           renderSnapshots();
           setStatus(`Synth snapshot ${slotIndex + 1} cleared.`);
@@ -2178,23 +2229,24 @@ export function createSynthModule({
         }
         if (!state.snapshots[slotIndex] || event.shiftKey) {
           state.snapshots[slotIndex] = createSynthSnapshot();
+          if (state.activeSnapshotSlot !== slotIndex) state.previousSnapshotSlot = state.activeSnapshotSlot;
+          state.activeSnapshotSlot = slotIndex;
           writeStoredSynthSnapshots(state.snapshots);
           renderSnapshots();
           setStatus(`Synth snapshot ${slotIndex + 1} saved.`);
           return;
         }
-        applySynthSnapshot(state.snapshots[slotIndex]);
+        applySynthSnapshot(state.snapshots[slotIndex], slotIndex);
       });
       snapshotRoot.appendChild(button);
     });
   }
 
   function renderNotes() {
-    if (!pianoRoll || !notesList) return;
+    if (!pianoRoll) return;
     pianoRoll.innerHTML = "";
     if (ruler) ruler.innerHTML = "";
     if (velocityLane) velocityLane.innerHTML = "";
-    notesList.innerHTML = "";
     const maxEnd = timelineLength();
     const snapPercent = (snapGrid() / maxEnd) * 100;
     const barPercent = (secondsPerBar(bpmInput?.value) / maxEnd) * 100;
@@ -2322,17 +2374,6 @@ export function createSynthModule({
         window.addEventListener("pointerup", up);
       });
       pianoRoll.appendChild(block);
-
-      const item = document.createElement("button");
-      item.className = `midi-note-item${state.selectedIndices.has(index) ? " is-selected" : ""}`;
-      item.type = "button";
-      item.textContent = `${noteName(event.note)}  ${formatBarsBeats(event.start, bpmInput?.value)}  len ${formatBarsBeats(event.duration, bpmInput?.value)}`;
-      item.addEventListener("click", () => {
-        selectSingle(index);
-        playSingleNote(event);
-        renderNotes();
-      });
-      notesList.appendChild(item);
 
       if (velocityLane) {
         const velocity = document.createElement("button");
@@ -2617,8 +2658,12 @@ export function createSynthModule({
   function chordPitchesFromSource(sourceNote, rootNote, intervals, shape, inversion) {
     const scaleSize = intervals.length;
     const sourceDegree = nearestScaleDegreeForNote(sourceNote, rootNote, intervals);
+    const maxInversion = Math.max(0, shape.length - 1);
+    const safeInversion = clamp(Math.round(Number(inversion) || 0), -maxInversion, maxInversion);
     const rotated = shape.map((offset, index) => {
-      const moved = index < inversion ? offset + scaleSize : offset;
+      let moved = offset;
+      if (safeInversion > 0 && index < safeInversion) moved += scaleSize;
+      if (safeInversion < 0 && index >= shape.length + safeInversion) moved -= scaleSize;
       return sourceDegree + moved;
     });
     const pitches = rotated.map((degree) => {
@@ -2641,7 +2686,7 @@ export function createSynthModule({
     }
     const { rootNote, scaleName, intervals } = harmonicContext();
     const shape = chordShapeForTransform(chordTypeSelect?.value || "auto", scaleName, generateDensityAmount());
-    const inversion = clamp(Math.round(Number(chordInversionSelect?.value || 0)), 0, Math.max(0, shape.length - 1));
+    const inversion = clamp(Math.round(Number(chordInversionSelect?.value || 0)), -Math.max(0, shape.length - 1), Math.max(0, shape.length - 1));
     const selectedIndexes = new Set(selectedEntries.map((item) => item.index));
     const grouped = new Map();
     selectedEntries.forEach(({ event }) => {
@@ -3100,6 +3145,48 @@ export function createSynthModule({
     }));
   }
 
+  function constrainedMelodicNote(root, intervals, degree, octave, previousPitch, { maxLeap = 7, allowWideLeap = false, degreeFlex = 1 } = {}) {
+    if (!Number.isFinite(previousPitch)) {
+      return clamp(scaleNote(root, intervals, degree, octave), LOW_NOTE, HIGH_NOTE);
+    }
+    const scaleSize = intervals.length;
+    const strictLeap = allowWideLeap ? 12 : maxLeap;
+    const candidates = [];
+    for (let offset = -degreeFlex; offset <= degreeFlex; offset += 1) {
+      for (let octaveShift = -2; octaveShift <= 2; octaveShift += 1) {
+        const candidateDegree = degree + offset + octaveShift * scaleSize;
+        const pitch = clamp(scaleNote(root, intervals, candidateDegree, octave), LOW_NOTE, HIGH_NOTE);
+        const leap = Math.abs(pitch - previousPitch);
+        const directionPenalty = leap > strictLeap ? 120 : 0;
+        const stepPenalty = Math.abs(offset) * (degreeFlex <= 0 ? 999 : 18);
+        const octavePenalty = Math.abs(octaveShift) * 8;
+        candidates.push({
+          pitch,
+          score: leap * 5 + stepPenalty + octavePenalty + directionPenalty,
+        });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score || Math.abs(a.pitch - previousPitch) - Math.abs(b.pitch - previousPitch));
+    return candidates[0]?.pitch ?? clamp(scaleNote(root, intervals, degree, octave), LOW_NOTE, HIGH_NOTE);
+  }
+
+  function pushGeneratedMelodicNote(target, root, intervals, degree, octave, velocity, start, duration, contour) {
+    const note = constrainedMelodicNote(root, intervals, degree, octave, contour.previousPitch, {
+      maxLeap: contour.maxLeap,
+      allowWideLeap: contour.allowWideLeap,
+      degreeFlex: contour.degreeFlex,
+    });
+    target.push(clampNoteToTimeline({
+      note,
+      velocity,
+      start,
+      duration,
+    }));
+    const leap = Number.isFinite(contour.previousPitch) ? Math.abs(note - contour.previousPitch) : 0;
+    contour.previousPitch = note;
+    contour.allowWideLeap = leap <= contour.maxLeap ? chance(contour.wideLeapChance || 0.04) : false;
+  }
+
   function functionalProgressions(scaleName, bassDegrees = []) {
     const progressions = {
       major: [
@@ -3193,9 +3280,16 @@ export function createSynthModule({
     const density = generateDensityAmount();
     const phraseLength = Math.max(grid, loopEnd - loopStart);
     const bassContext = generationBassContext();
-    const loopContext = existingLoopContext(loopStart, loopEnd, grid);
-    const contextWeight = (bassContext.hasBass ? 0.24 : 0) + (loopContext.hasLoop ? 0.18 : 0);
+    const loopContext = { hasLoop: false, steps: new Set(), averageNote: null, densityHint: 0 };
+    const contextWeight = bassContext.hasBass ? 0.24 : 0;
     const phraseNotes = [];
+    const melodicContour = {
+      previousPitch: null,
+      maxLeap: isBassSound ? 5 : isPadSound ? 12 : 5,
+      allowWideLeap: false,
+      degreeFlex: isBassSound ? 0 : 1,
+      wideLeapChance: density > 0.7 ? 0.06 : 0.025,
+    };
     const motifs = [
       [0, 2, 4, 2, 0, 3, 4, 5],
       [0, 4, 2, 5, 4, 2, 1, 0],
@@ -3215,12 +3309,13 @@ export function createSynthModule({
     const rhythm = choose(rhythmPatterns);
     const phraseMode = isBassSound
       ? choose(["motif", "answer", "skip"])
-      : choose(["arp", "arp", "chords", "chords", "chords", "chordArp", "chordArp", "motif", "answer"]);
+      : bassContext.hasBass
+        ? choose(["answer", "answer", "motif", "motif", "chordArp", density > 0.62 ? "arp" : "answer"])
+        : choose(["motif", "answer", "arp", "chords", "chords", "chordArp"]);
     const baseOctave = (isBassSound ? 0 : isPadSound ? 3 : 2) + octaveOffset;
     const root = isBassSound ? rootNote : rootNote + 12;
     const counterpointSteps = Array.from(new Set([
       ...Array.from(bassContext.counterSteps),
-      ...Array.from(loopContext.steps),
     ])).filter((step) => step >= 0 && step < 16).sort((a, b) => a - b);
     const contextualAnswerSteps = Array.from(new Set([
       ...Array.from(bassContext.answerSteps),
@@ -3251,7 +3346,7 @@ export function createSynthModule({
       [0, 1, 2, 4, 3, 2, 1, 0],
     ];
     const shouldGenerateStructured = !isBassSound
-      && (isPadSound || ["arp", "chords", "chordArp"].includes(phraseMode) || chance(0.46 + density * 0.46));
+      && (isPadSound || (["arp", "chords", "chordArp"].includes(phraseMode) && chance(bassContext.hasBass ? 0.22 + density * 0.34 : 0.42 + density * 0.42)));
 
     if (shouldGenerateStructured) {
       const progression = choose(chordProgressions);
@@ -3263,8 +3358,7 @@ export function createSynthModule({
         ])).sort((a, b) => a - b);
       }
       const chordRoot = rootNote;
-      const loopRegisterShift = loopContext.hasLoop && loopContext.averageNote < 58 ? -1 : 0;
-      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset + loopRegisterShift;
+      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset;
       const stepDuration = bar / 16;
       const patternKind = isPadSound
         ? "chords"
@@ -3279,6 +3373,7 @@ export function createSynthModule({
         const chordDegree = progression[barIndex % progression.length] ?? 0;
         const { shape: chordShape, inversion, role: harmonicRole } = harmonyVoicing(chordDegree, scaleName, { density, isPad: isPadSound, barIndex });
         if (patternKind === "arp") {
+          melodicContour.degreeFlex = 0;
           const order = choose(arpOrders);
           const arpSteps = counterpointSteps.length && chance(0.72 + contextWeight)
             ? Array.from(new Set([...counterpointSteps, ...contextualAnswerSteps])).slice(0, 10)
@@ -3297,8 +3392,8 @@ export function createSynthModule({
                 : Math.round(70 + Math.random() * 24);
             const duration = Math.min(grid * choose([0.45, 0.72, 1, 1.35]), phraseLength - position);
             const voicedDegree = chordDegree + chordShape[chordIndex] + (chordIndex < inversion ? 7 : 0);
-            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0) + (hitIndex > 3 && chance(0.32 + density * 0.26) ? 1 : 0);
-            pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, velocity, loopStart + position, duration);
+            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0) + (hitIndex > 5 && chance(0.12 + density * 0.14) ? 1 : 0);
+            pushGeneratedMelodicNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, velocity, loopStart + position, duration, melodicContour);
           });
           if (chance((harmonicRole === "dominant" ? 0.48 : 0.32) + density * 0.38)) {
             const stabStep = choose(harmonicRole === "dominant" ? [6, 8, 12] : [0, 4, 8]);
@@ -3309,6 +3404,7 @@ export function createSynthModule({
             });
           }
         } else {
+          melodicContour.degreeFlex = isPadSound ? 0 : 1;
           chordRhythm.forEach((rhythmStep, hitIndex) => {
             const position = barStart + rhythmStep * stepDuration;
             if (position >= phraseLength - grid / 2) return;
@@ -3344,10 +3440,8 @@ export function createSynthModule({
         state.selectedIndex = null;
         sortNotesKeepSelection();
         renderNotes();
-        const contextLabel = bassContext.hasBass || loopContext.hasLoop
-          ? ` using ${bassContext.hasBass ? "bass counterline" : ""}${bassContext.hasBass && loopContext.hasLoop ? " + " : ""}${loopContext.hasLoop ? "loop context" : ""}`
-          : "";
-        setStatus(`Generated ${phraseNotes.length} ${patternKind === "arp" ? "accent arp" : "accent chord"} notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
+        const contextLabel = bassContext.hasBass ? " using bassline + key" : " using key";
+        setStatus(`Generated ${phraseNotes.length} ${patternKind === "arp" ? "accent arp" : "accent chord"} notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}.`);
         return;
       }
     }
@@ -3363,15 +3457,16 @@ export function createSynthModule({
       const context = contextualRhythmStep(stepIndex, bassContext, loopContext);
       if (!isBassSound && context.bassAvoid && !context.loopHit && !strongBeat && chance(0.42 - density * 0.12)) continue;
       if (!isPadSound && !strongBeat && density < 0.28 && chance(0.72 - density * 1.8)) continue;
+      if (!isBassSound && bassContext.hasBass && context.bassHit && !strongBeat && chance(0.48 - density * 0.24)) continue;
       const shouldPlay = isPadSound
-        ? (rhythm.includes(phraseStep) || context.bassCounter || context.loopHit) && chance(0.16 + density * 0.84 + contextWeight)
-        : (rhythm.includes(phraseStep) && chance(0.08 + density * 0.92))
-          || (strongBeat && chance(0.12 + density * 0.48))
-          || (syncopation && chance(isBassSound ? density * 0.34 : density * 0.62))
-          || (context.bassHit && chance(isBassSound ? 0.34 + density * 0.48 + contextWeight : 0.22 + density * 0.36 + contextWeight))
-          || (context.bassCounter && chance(isBassSound ? 0.08 + density * 0.24 : 0.42 + density * 0.54))
-          || (context.bassAnswer && chance(isBassSound ? 0.08 + density * 0.24 : 0.16 + density * 0.36))
-          || (context.loopHit && chance(0.2 + density * 0.42));
+        ? (rhythm.includes(phraseStep) || context.bassCounter || context.loopHit) && chance(0.1 + density * 0.78 + contextWeight)
+        : (rhythm.includes(phraseStep) && chance(0.04 + density * 0.78))
+          || (strongBeat && chance(0.08 + density * 0.34))
+          || (syncopation && chance(isBassSound ? density * 0.28 : density * 0.42))
+          || (context.bassHit && chance(isBassSound ? 0.32 + density * 0.44 + contextWeight : 0.1 + density * 0.22 + contextWeight))
+          || (context.bassCounter && chance(isBassSound ? 0.08 + density * 0.22 : 0.48 + density * 0.42))
+          || (context.bassAnswer && chance(isBassSound ? 0.08 + density * 0.22 : 0.28 + density * 0.32))
+          || (context.loopHit && chance(0.14 + density * 0.34));
       if (!shouldPlay) continue;
 
       let degree = strongBeat
@@ -3380,13 +3475,13 @@ export function createSynthModule({
       if (context.bassHit) {
         degree = isBassSound
           ? context.bassHit.degree
-          : context.bassHit.degree + choose(isPadSound ? [2, 4, 6, 8] : [2, 4, 5, 6, 8]);
+          : context.bassHit.degree + choose(isPadSound ? [2, 4, 6] : [2, 2, 4, 4, -2]);
       } else if ((context.bassCounter || context.bassAnswer) && !isBassSound) {
         const bassDegree = nearestBassDegree(barStep, bassContext);
-        degree = bassDegree + choose(context.bassCounter ? [2, 4, 5, -2] : [1, 2, 4, -1]);
+        degree = bassDegree + choose(context.bassCounter ? [1, 2, 2, 4, -1] : [1, 2, -1, -2]);
       }
       if (phraseMode === "answer" && beatIndex >= 4) degree += choose([1, 2, -1]);
-      if (phraseMode === "skip" && !strongBeat) degree += choose([-2, 0, 3]);
+      if (phraseMode === "skip" && !strongBeat) degree += choose([-1, 0, 2]);
       const velocityBoost = context.bassAccent ? 8 : context.loopHit ? 4 : 0;
       const velocity = strongBeat
         ? Math.round(98 + Math.random() * 16)
@@ -3411,9 +3506,8 @@ export function createSynthModule({
         continue;
       }
 
-      const noteRegisterShift = loopContext.hasLoop && loopContext.averageNote < 55 && !isBassSound ? -1 : 0;
-      const noteOctave = baseOctave + noteRegisterShift + (beatIndex > 3 && !isBassSound && chance(0.34) ? 1 : 0);
-      pushGeneratedNote(phraseNotes, root, intervals, degree, noteOctave, velocity, loopStart + position, duration);
+      const noteOctave = baseOctave + (beatIndex > 3 && !isBassSound && chance(0.12) ? 1 : 0);
+      pushGeneratedMelodicNote(phraseNotes, root, intervals, degree, noteOctave, velocity, loopStart + position, duration, melodicContour);
       if (!isBassSound && (strongBeat || context.bassCounter || context.loopHit) && chance(0.24 + density * 0.42 + contextWeight * 0.35)) {
         const compactShape = choose([[2], [4], [2, 4], [2, 5], [4, 6]]);
         compactShape.forEach((offset, chordIndex) => {
@@ -3430,13 +3524,13 @@ export function createSynthModule({
         });
       }
       if (!isBassSound && phraseMode === "arp" && strongBeat && position + grid < phraseLength && chance(0.08 + density * 0.86)) {
-        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([2, 4, 5]), noteOctave, Math.max(62, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([1, 2, 4]), noteOctave, Math.max(62, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid), melodicContour);
       }
       if (!isPadSound && !isBassSound && pickup && position + grid * 0.5 < phraseLength && chance(density * 0.76)) {
-        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([-1, 1, 2]), noteOctave, Math.max(55, velocity - 12), loopStart + position + grid * 0.5, Math.min(grid * 0.5, phraseLength - position - grid * 0.5));
+        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([-1, 1, 2]), noteOctave, Math.max(55, velocity - 12), loopStart + position + grid * 0.5, Math.min(grid * 0.5, phraseLength - position - grid * 0.5), melodicContour);
       }
       if (isBassSound && syncopation && position + grid < phraseLength && chance(density * 0.48)) {
-        pushGeneratedNote(phraseNotes, root, intervals, degree + choose([0, -2, 2]), baseOctave, Math.max(58, velocity - 14), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
+        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([0, -1, 1]), baseOctave, Math.max(58, velocity - 14), loopStart + position + grid, Math.min(grid, phraseLength - position - grid), melodicContour);
       }
     }
 
@@ -3454,10 +3548,8 @@ export function createSynthModule({
     state.selectedIndex = null;
     sortNotesKeepSelection();
     renderNotes();
-    const contextLabel = bassContext.hasBass || loopContext.hasLoop
-      ? ` using ${bassContext.hasBass ? "bass counterline" : ""}${bassContext.hasBass && loopContext.hasLoop ? " + " : ""}${loopContext.hasLoop ? "loop context" : ""}`
-      : "";
-    setStatus(`Generated ${phraseNotes.length} MIDI notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}, density ${Math.round(density * 100)}.`);
+    const contextLabel = bassContext.hasBass ? " using bassline + key" : " using key";
+    setStatus(`Generated ${phraseNotes.length} MIDI notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}.`);
   }
 
   function init() {
@@ -3579,6 +3671,8 @@ export function createSynthModule({
     }));
     [
       synthLevelInput,
+      synthCompressorInput,
+      synthLimiterInput,
       synthCutoffInput,
       synthResonanceInput,
       synthDriveInput,

@@ -2,13 +2,15 @@ import { bindSampleDrop } from "./dragdrop.js";
 import { STEP_COUNT, TRACKS } from "./tracks.js";
 
 const VISIBLE_STEPS = 16;
-const STEP_LENGTH_OPTIONS = [8, 12, 16, 24, 32, 48, 64];
 const TRACK_SNAPSHOT_STORAGE_KEY = "marquis-mpc-track-snapshots";
 const GLOBAL_DRUM_SNAPSHOT_STORAGE_KEY = "marquis-mpc-global-drum-snapshots";
 const TRIPLETS_PER_BEAT = 3;
 const NORMAL_STEPS_PER_BEAT = 4;
 const SCHEDULER_LOOKAHEAD_MS = 25;
 const SCHEDULER_AHEAD_SECONDS = 0.12;
+const AHD_ATTACK_MAX = 0.08;
+const AHD_HOLD_MAX = 0.7;
+const AHD_DECAY_MAX = 0.85;
 
 function readStoredTrackSnapshots() {
   try {
@@ -66,6 +68,13 @@ function defaultStepLength(trackId) {
   return trackId === 1 || trackId === 2 ? 8 : STEP_COUNT;
 }
 
+function defaultEnvelope(trackId) {
+  if (trackId === 1) return { start: 0, attack: 0, hold: 8, decay: 42, decayCurve: "log" };
+  if (trackId === 4) return { start: 0, attack: 0, hold: 3, decay: 18, decayCurve: "log" };
+  if (trackId === 5) return { start: 0, attack: 0, hold: 22, decay: 58, decayCurve: "log" };
+  return { start: 0, attack: 0, hold: 10, decay: 36, decayCurve: "log" };
+}
+
 function stepMs(bpm) {
   return 60000 / Math.max(40, Math.min(220, bpm)) / 4;
 }
@@ -85,6 +94,17 @@ function emptyStepParams() {
     velocity: 1,
     snareRoll: 1,
   }));
+}
+
+function defaultStepParam() {
+  return {
+    ratchet: 1,
+    ratchetMode: "even",
+    pitch: 0,
+    flam: false,
+    velocity: 1,
+    snareRoll: 1,
+  };
 }
 
 function addSteps(activeSteps, steps, probability = 1) {
@@ -556,6 +576,20 @@ export function createSequencer({
   swingSelect,
   densityInput,
   autoFillSelect,
+  drawQuantizeSelect,
+  inspectorName,
+  inspectorSample,
+  inspectorPlayButton,
+  inspectorWaveform,
+  inspectorEnvelopeReadout,
+  inspectorDecayLogButton,
+  inspectorDecayLinButton,
+  inspectorStartInput,
+  inspectorAttackInput,
+  inspectorHoldInput,
+  inspectorDecayInput,
+  inspectorBalanceInput,
+  inspectorBalanceValue,
   globalSnapshotRoot,
   stepPageButtons,
   rulerSteps,
@@ -570,15 +604,18 @@ export function createSequencer({
   const muteButton = document.querySelector(".drums-mute");
   const soloButton = document.querySelector(".drums-solo");
   const storedTrackSnapshots = readStoredTrackSnapshots();
+  let transportBound = false;
   const state = {
     tracks: TRACKS.map((track) => ({
       ...track,
       buffer: null,
       fileName: "drop sample",
       level: track.level,
+      balance: 0,
       muted: false,
       solo: false,
       quantize: "sixteenth",
+      envelope: defaultEnvelope(track.id),
       stepLength: defaultStepLength(track.id),
       stepParams: emptyStepParams(),
       activeSteps: defaultPattern(track.id),
@@ -586,18 +623,25 @@ export function createSequencer({
       fillSteps: new Set(),
       fillStepBackups: new Map(),
       patternSnapshots: normalizeSnapshotSlots(storedTrackSnapshots[track.id]),
+      activeSnapshotSlot: null,
+      previousSnapshotSlot: null,
     })),
     step: 0,
     loopCount: 0,
     snareRepeatFx: 0.5,
     visiblePage: 0,
     globalSnapshots: readStoredGlobalDrumSnapshots(),
+    activeGlobalSnapshotSlot: null,
+    previousGlobalSnapshotSlot: null,
+    selectedTrackId: 1,
+    drawQuantize: "sixteenth",
     timer: null,
     nextStepTime: 0,
     activeVoices: [],
     openHatVoices: [],
     uiTimers: [],
     playing: false,
+    eraseStepsHeld: false,
   };
   let paintState = null;
   let pitchDrag = null;
@@ -609,8 +653,202 @@ export function createSequencer({
     return state.visiblePage * VISIBLE_STEPS;
   }
 
+  function isEditableTarget(target) {
+    return Boolean(target?.closest?.("input, textarea, select, [contenteditable='true']"));
+  }
+
+  function selectedTrack() {
+    return state.tracks.find((track) => track.id === state.selectedTrackId) || state.tracks[0];
+  }
+
+  function envelopeOptions(track, overrides = {}) {
+    const envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), ...overrides };
+    const start = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100;
+    const attack = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100;
+    const hold = Math.max(0, Math.min(100, Number(envelope.hold || 0))) / 100;
+    const decay = Math.max(0, Math.min(100, Number(envelope.decay || 36))) / 100;
+    const decayCurve = envelope.decayCurve === "lin" ? "lin" : "log";
+    return {
+      sampleOffset: track.buffer ? Math.min(track.buffer.duration - 0.001, track.buffer.duration * start) : 0,
+      attack: attack * AHD_ATTACK_MAX,
+      hold: hold * AHD_HOLD_MAX,
+      decay: 0.004 + decay * AHD_DECAY_MAX,
+      pan: Math.max(-1, Math.min(1, Number(track.balance || 0) / 100)),
+    };
+  }
+
+  function envelopeGeometry(track, width, height) {
+    const envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}) };
+    const start = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100;
+    const attack = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100;
+    const hold = Math.max(0, Math.min(100, Number(envelope.hold || 0))) / 100;
+    const decay = Math.max(0, Math.min(100, Number(envelope.decay || 36))) / 100;
+    const decayCurve = envelope.decayCurve === "lin" ? "lin" : "log";
+    const left = 0;
+    const right = 0;
+    const usableWidth = Math.max(24, width - left - right);
+    const duration = Math.max(0.001, track.buffer?.duration || 0.3);
+    const attackSeconds = attack * AHD_ATTACK_MAX;
+    const holdSeconds = hold * AHD_HOLD_MAX;
+    const decaySeconds = 0.004 + decay * AHD_DECAY_MAX;
+    const startX = Math.min(width - right, left + start * usableWidth);
+    const attackX = Math.min(width - right - 24, startX + (attackSeconds / duration) * usableWidth);
+    const holdX = Math.min(width - right - 16, attackX + (holdSeconds / duration) * usableWidth);
+    const decayX = Math.min(width - right, holdX + (decaySeconds / duration) * usableWidth);
+    function envelopeAt(x) {
+      if (x < startX) return 0;
+      if (x > decayX) return 0;
+      if (x < attackX) return Math.max(0.001, (x - startX) / Math.max(1, attackX - startX));
+      if (x < holdX) return 1;
+      const decayPosition = Math.max(0, Math.min(1, (x - holdX) / Math.max(1, decayX - holdX)));
+      if (decayCurve === "lin") return Math.max(0, 1 - decayPosition);
+      const curve = 5.2;
+      const floor = Math.exp(-curve);
+      return Math.max(0, (Math.exp(-curve * decayPosition) - floor) / (1 - floor));
+    }
+    const yFor = (x) => height - 8 - envelopeAt(x) * (height - 18);
+    return {
+      left,
+      right,
+      usableWidth,
+      start,
+      attack,
+      hold,
+      decay,
+      decayCurve,
+      duration,
+      startX,
+      attackX,
+      holdX,
+      decayX,
+      startPoint: { x: startX, y: height - 8 },
+      attackPoint: { x: attackX, y: yFor(attackX) },
+      holdPoint: { x: holdX, y: yFor(holdX) },
+      decayPoint: { x: decayX, y: yFor(decayX) },
+      envelopeAt,
+    };
+  }
+
+  function drawInspectorWaveform(track) {
+    if (!inspectorWaveform) return;
+    const canvas = inspectorWaveform;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const width = canvas.width;
+    const height = canvas.height;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = "rgba(5, 8, 9, 0.92)";
+    context.fillRect(0, 0, width, height);
+    context.strokeStyle = "rgba(85, 240, 167, 0.18)";
+    context.beginPath();
+    context.moveTo(0, height / 2);
+    context.lineTo(width, height / 2);
+    context.stroke();
+    const geometry = envelopeGeometry(track, width, height);
+    if (track?.buffer) {
+      const data = track.buffer.getChannelData(0);
+      const samplesPerPixel = Math.max(1, Math.floor(data.length / width));
+      const drawWaveform = (gainForX, strokeStyle, lineWidth) => {
+        context.strokeStyle = strokeStyle;
+        context.lineWidth = lineWidth;
+        context.beginPath();
+        for (let x = 0; x < width; x += 1) {
+          let min = 1;
+          let max = -1;
+          const start = x * samplesPerPixel;
+          for (let index = 0; index < samplesPerPixel && start + index < data.length; index += 1) {
+            const value = data[start + index];
+            if (value < min) min = value;
+            if (value > max) max = value;
+          }
+          const gain = gainForX(x);
+          context.moveTo(x, (1 - max * gain) * height * 0.5);
+          context.lineTo(x, (1 - min * gain) * height * 0.5);
+        }
+        context.stroke();
+      };
+      drawWaveform(() => 1, "rgba(143, 164, 158, 0.28)", 1);
+      drawWaveform((x) => geometry.envelopeAt(x), "rgba(105, 167, 255, 0.96)", 1.45);
+      context.fillStyle = "rgba(255, 200, 87, 0.72)";
+      context.font = "800 8px sans-serif";
+      context.fillText("original", 7, 11);
+      context.fillStyle = "rgba(105, 167, 255, 0.92)";
+      context.fillText("shaped", 7, 23);
+    } else {
+      context.fillStyle = "rgba(143, 164, 158, 0.72)";
+      context.font = "800 10px sans-serif";
+      context.fillText("drop a sample", 10, height / 2 + 4);
+    }
+    context.strokeStyle = "rgba(255, 200, 87, 0.68)";
+    context.lineWidth = 1.2;
+    context.beginPath();
+    for (let x = 0; x <= width - geometry.right; x += 2) {
+      const y = height - 8 - geometry.envelopeAt(x) * (height - 18);
+      if (x === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    }
+    context.stroke();
+    [
+      ["St", geometry.startPoint],
+      ["A", geometry.attackPoint],
+      ["H", geometry.holdPoint],
+      ["D", geometry.decayPoint],
+    ].forEach(([label, point]) => {
+      context.beginPath();
+      context.fillStyle = "rgba(255, 200, 87, 0.95)";
+      context.strokeStyle = "rgba(5, 8, 9, 0.92)";
+      context.lineWidth = 2;
+      context.arc(point.x, point.y, 6, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#070a0b";
+      context.font = "800 7px sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(label, point.x, point.y + 0.5);
+    });
+  }
+
+  function updateInspector() {
+    const track = selectedTrack();
+    if (!track) return;
+    if (inspectorName) inspectorName.textContent = track.name;
+    if (inspectorSample) inspectorSample.textContent = track.fileName === "drop sample" ? "No sample" : track.fileName;
+    if (inspectorEnvelopeReadout) {
+      const envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}) };
+      inspectorEnvelopeReadout.textContent = `St ${Math.round(envelope.start)} · A ${Math.round(envelope.attack)} · H ${Math.round(envelope.hold)} · D ${Math.round(envelope.decay)}`;
+      if (inspectorStartInput) inspectorStartInput.value = String(Math.round(envelope.start));
+      if (inspectorAttackInput) inspectorAttackInput.value = String(Math.round(envelope.attack));
+      if (inspectorHoldInput) inspectorHoldInput.value = String(Math.round(envelope.hold));
+      if (inspectorDecayInput) inspectorDecayInput.value = String(Math.round(envelope.decay));
+      inspectorDecayLogButton?.classList.toggle("is-active", envelope.decayCurve !== "lin");
+      inspectorDecayLinButton?.classList.toggle("is-active", envelope.decayCurve === "lin");
+    }
+    if (inspectorBalanceInput) inspectorBalanceInput.value = String(Math.round(Number(track.balance || 0)));
+    if (inspectorBalanceValue) {
+      const balance = Math.round(Number(track.balance || 0));
+      inspectorBalanceValue.textContent = balance === 0 ? "C" : balance < 0 ? `L ${Math.abs(balance)}` : `R ${balance}`;
+    }
+    drawInspectorWaveform(track);
+  }
+
+  function selectTrack(trackId, { renderRows = true } = {}) {
+    state.selectedTrackId = trackId;
+    if (renderRows) {
+      document.querySelectorAll(".track-row").forEach((row) => {
+        row.classList.toggle("is-selected", Number(row.dataset.track) === trackId);
+      });
+    }
+    updateInspector();
+  }
+
+  function clampVisiblePage() {
+    state.visiblePage = Math.max(0, Math.min(Math.ceil(STEP_COUNT / VISIBLE_STEPS) - 1, Number(state.visiblePage || 0)));
+  }
+
   function updateRuler() {
     if (!rulerSteps) return;
+    clampVisiblePage();
     const start = visibleStart();
     rulerSteps.innerHTML = "";
     for (let offset = 0; offset < VISIBLE_STEPS; offset += 4) {
@@ -620,7 +858,10 @@ export function createSequencer({
       rulerSteps.appendChild(item);
     }
     stepPageButtons?.forEach((button) => {
-      button.classList.toggle("is-active", Number(button.dataset.page) === state.visiblePage);
+      const page = Number(button.dataset.page || 0);
+      button.classList.toggle("is-active", page === state.visiblePage);
+      button.classList.remove("is-disabled");
+      button.disabled = false;
     });
   }
 
@@ -631,9 +872,27 @@ export function createSequencer({
       track.activeSteps.add(step);
     } else {
       track.activeSteps.delete(step);
+      track.stepParams[step] = defaultStepParam();
     }
-    const visibleButton = document.querySelector(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`);
-    if (visibleButton) visibleButton.classList.toggle("is-active", active);
+    document.querySelectorAll(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`).forEach((visibleButton) => {
+      visibleButton.classList.toggle("is-active", active);
+      if (!active) {
+        delete visibleButton.dataset.ratchet;
+        delete visibleButton.dataset.ratchetMode;
+        delete visibleButton.dataset.ratchetLabel;
+        delete visibleButton.dataset.pitch;
+        delete visibleButton.dataset.pitchLabel;
+        delete visibleButton.dataset.flam;
+        delete visibleButton.dataset.snareRoll;
+        delete visibleButton.dataset.snareLabel;
+        delete visibleButton.dataset.velocity;
+        delete visibleButton.dataset.velocityLabel;
+      }
+    });
+  }
+
+  function updateVisibleStepButtons(track, step, updater) {
+    document.querySelectorAll(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`).forEach(updater);
   }
 
   function createTrackSnapshot(track) {
@@ -672,9 +931,11 @@ export function createSequencer({
       tracks: state.tracks.map((track) => ({
         id: track.id,
         level: track.level,
+        balance: track.balance,
         muted: track.muted,
         solo: track.solo,
         quantize: track.quantize,
+        envelope: { ...defaultEnvelope(track.id), ...(track.envelope || {}) },
         stepLength: track.stepLength,
         activeSteps: [...track.activeSteps],
         tripletSteps: [...track.tripletSteps],
@@ -684,15 +945,17 @@ export function createSequencer({
     };
   }
 
-  function applyGlobalDrumSnapshot(snapshot) {
+  function applyGlobalDrumSnapshot(snapshot, slotIndex = null) {
     if (!snapshot?.tracks?.length) return;
     snapshot.tracks.forEach((savedTrack) => {
       const track = state.tracks.find((item) => item.id === savedTrack.id);
       if (!track) return;
       track.level = Number.isFinite(savedTrack.level) ? savedTrack.level : track.level;
+      track.balance = Number.isFinite(savedTrack.balance) ? savedTrack.balance : 0;
       track.muted = Boolean(savedTrack.muted);
       track.solo = Boolean(savedTrack.solo);
       track.quantize = savedTrack.quantize || "sixteenth";
+      track.envelope = { ...defaultEnvelope(track.id), ...(savedTrack.envelope || {}) };
       track.stepLength = Number(savedTrack.stepLength || STEP_COUNT);
       track.activeSteps = new Set(savedTrack.activeSteps || []);
       track.tripletSteps = new Set(savedTrack.tripletSteps || []);
@@ -707,8 +970,14 @@ export function createSequencer({
         snareRoll: normalizeSnareRoll(savedTrack.stepParams?.[index]?.snareRoll),
       }));
     });
+    if (Number.isFinite(slotIndex) && state.activeGlobalSnapshotSlot !== slotIndex) {
+      state.previousGlobalSnapshotSlot = state.activeGlobalSnapshotSlot;
+    }
+    state.activeGlobalSnapshotSlot = Number.isFinite(slotIndex) ? slotIndex : null;
     render();
     paintPlayhead();
+    renderGlobalSnapshots();
+    updateInspector();
   }
 
   function renderGlobalSnapshots() {
@@ -716,7 +985,7 @@ export function createSequencer({
     globalSnapshotRoot.innerHTML = "";
     state.globalSnapshots.forEach((snapshot, slotIndex) => {
       const button = document.createElement("button");
-      button.className = `global-snapshot-slot${snapshot ? " is-saved" : ""}`;
+      button.className = `global-snapshot-slot${snapshot ? " is-saved" : ""}${state.activeGlobalSnapshotSlot === slotIndex ? " is-active" : ""}${state.previousGlobalSnapshotSlot === slotIndex ? " is-previous" : ""}`;
       button.type = "button";
       button.textContent = String(slotIndex + 1);
       button.title = snapshot
@@ -725,17 +994,21 @@ export function createSequencer({
       button.addEventListener("click", (event) => {
         if (event.altKey) {
           state.globalSnapshots[slotIndex] = null;
+          if (state.activeGlobalSnapshotSlot === slotIndex) state.activeGlobalSnapshotSlot = null;
+          if (state.previousGlobalSnapshotSlot === slotIndex) state.previousGlobalSnapshotSlot = null;
           writeStoredGlobalDrumSnapshots(state.globalSnapshots);
           renderGlobalSnapshots();
           return;
         }
         if (!state.globalSnapshots[slotIndex] || event.shiftKey) {
           state.globalSnapshots[slotIndex] = createGlobalDrumSnapshot();
+          if (state.activeGlobalSnapshotSlot !== slotIndex) state.previousGlobalSnapshotSlot = state.activeGlobalSnapshotSlot;
+          state.activeGlobalSnapshotSlot = slotIndex;
           writeStoredGlobalDrumSnapshots(state.globalSnapshots);
           renderGlobalSnapshots();
           return;
         }
-        applyGlobalDrumSnapshot(state.globalSnapshots[slotIndex]);
+        applyGlobalDrumSnapshot(state.globalSnapshots[slotIndex], slotIndex);
       });
       globalSnapshotRoot.appendChild(button);
     });
@@ -762,6 +1035,7 @@ export function createSequencer({
       row.classList.toggle("has-sample", Boolean(track.buffer));
       row.classList.toggle("is-muted", track.muted);
       row.classList.toggle("is-solo", track.solo);
+      row.classList.toggle("is-selected", track.id === state.selectedTrackId);
 
       const head = document.createElement("div");
       head.className = "track-head";
@@ -775,7 +1049,6 @@ export function createSequencer({
       const snareHint = track.id === 2 ? "<em>Drag=tune / Ctrl-drag=velocity / Alt-drag=roll / Shift-click=flam</em>" : "";
       head.innerHTML = `
         <span class="track-number">${String(track.id).padStart(2, "0")}</span>
-        <button class="track-audition" type="button" aria-label="${track.name} sample spielen">▶</button>
         <div>
           <strong>${track.name}</strong>
           <small>${track.pad}</small>
@@ -839,15 +1112,17 @@ export function createSequencer({
 
       const steps = document.createElement("div");
       steps.className = "steps";
+      const trackLength = Math.max(1, Math.min(STEP_COUNT, Number(track.stepLength || STEP_COUNT)));
+      const showReferencePage = start >= trackLength;
       for (let visibleIndex = 0; visibleIndex < VISIBLE_STEPS; visibleIndex += 1) {
-        const index = start + visibleIndex;
-        const isOutsideLength = index >= track.stepLength;
+        const index = showReferencePage ? visibleIndex : start + visibleIndex;
+        const isOutsideLength = index >= trackLength;
         const button = document.createElement("button");
-        button.className = `step${track.activeSteps.has(index) && !isOutsideLength ? " is-active" : ""}${isOutsideLength ? " is-disabled" : ""}`;
+        button.className = `step${track.activeSteps.has(index) && !isOutsideLength ? " is-active" : ""}${isOutsideLength ? " is-disabled" : ""}${showReferencePage && !isOutsideLength ? " is-reference" : ""}`;
         button.type = "button";
         button.dataset.step = String(index);
         button.disabled = isOutsideLength;
-        button.setAttribute("aria-label", `${track.name} step ${index + 1}`);
+        button.setAttribute("aria-label", `${track.name} step ${index + 1}${showReferencePage ? " reference" : ""}`);
         if (track.id === 4) {
           button.dataset.ratchet = String(normalizeRatchet(track.stepParams[index]?.ratchet));
           button.dataset.ratchetMode = normalizeRatchetMode(track.stepParams[index]?.ratchetMode);
@@ -876,18 +1151,21 @@ export function createSequencer({
       tripletSteps.className = "triplet-steps";
       const visibleTripletStart = state.visiblePage * 4 * TRIPLETS_PER_BEAT;
       const tripletLength = trackTripletLength(track);
+      const showTripletReferencePage = visibleTripletStart >= tripletLength;
       for (let beatIndex = 0; beatIndex < 4; beatIndex += 1) {
         const group = document.createElement("div");
         group.className = "triplet-group";
         for (let tripletIndex = 0; tripletIndex < TRIPLETS_PER_BEAT; tripletIndex += 1) {
-          const index = visibleTripletStart + beatIndex * TRIPLETS_PER_BEAT + tripletIndex;
+          const index = showTripletReferencePage
+            ? beatIndex * TRIPLETS_PER_BEAT + tripletIndex
+            : visibleTripletStart + beatIndex * TRIPLETS_PER_BEAT + tripletIndex;
           const isOutsideLength = index >= tripletLength;
           const button = document.createElement("button");
-          button.className = `triplet-step${track.tripletSteps.has(index) && !isOutsideLength ? " is-active" : ""}${isOutsideLength ? " is-disabled" : ""}`;
+          button.className = `triplet-step${track.tripletSteps.has(index) && !isOutsideLength ? " is-active" : ""}${isOutsideLength ? " is-disabled" : ""}${showTripletReferencePage && !isOutsideLength ? " is-reference" : ""}`;
           button.type = "button";
           button.dataset.tripletStep = String(index);
           button.disabled = isOutsideLength;
-          button.setAttribute("aria-label", `${track.name} triplet ${index + 1}`);
+          button.setAttribute("aria-label", `${track.name} triplet ${index + 1}${showTripletReferencePage ? " reference" : ""}`);
           group.appendChild(button);
         }
         tripletSteps.appendChild(group);
@@ -901,7 +1179,7 @@ export function createSequencer({
       snapshotSlots.className = "track-snapshots";
       for (let slotIndex = 0; slotIndex < 8; slotIndex += 1) {
         const snapshotButton = document.createElement("button");
-        snapshotButton.className = `snapshot-slot${track.patternSnapshots[slotIndex] ? " is-saved" : ""}`;
+        snapshotButton.className = `snapshot-slot${track.patternSnapshots[slotIndex] ? " is-saved" : ""}${track.activeSnapshotSlot === slotIndex ? " is-active" : ""}${track.previousSnapshotSlot === slotIndex ? " is-previous" : ""}`;
         snapshotButton.type = "button";
         snapshotButton.textContent = String(slotIndex + 1);
         snapshotButton.title = track.patternSnapshots[slotIndex]
@@ -910,19 +1188,26 @@ export function createSequencer({
         snapshotButton.addEventListener("click", (event) => {
           if (event.altKey) {
             track.patternSnapshots[slotIndex] = null;
+            if (track.activeSnapshotSlot === slotIndex) track.activeSnapshotSlot = null;
+            if (track.previousSnapshotSlot === slotIndex) track.previousSnapshotSlot = null;
             writeStoredTrackSnapshots(state.tracks);
             snapshotButton.classList.remove("is-saved");
+            snapshotButton.classList.remove("is-active");
             snapshotButton.title = `Save ${track.name} snapshot ${slotIndex + 1}`;
             return;
           }
           if (!track.patternSnapshots[slotIndex] || event.shiftKey) {
             track.patternSnapshots[slotIndex] = createTrackSnapshot(track);
+            if (track.activeSnapshotSlot !== slotIndex) track.previousSnapshotSlot = track.activeSnapshotSlot;
+            track.activeSnapshotSlot = slotIndex;
             writeStoredTrackSnapshots(state.tracks);
-            snapshotButton.classList.add("is-saved");
+            render();
             snapshotButton.title = `Load ${track.name} snapshot ${slotIndex + 1}. Shift-click overwrites.`;
             return;
           }
           loadTrackSnapshot(track, track.patternSnapshots[slotIndex]);
+          if (track.activeSnapshotSlot !== slotIndex) track.previousSnapshotSlot = track.activeSnapshotSlot;
+          track.activeSnapshotSlot = slotIndex;
           render();
           paintPlayhead();
         });
@@ -933,19 +1218,16 @@ export function createSequencer({
       controls.className = "row-controls";
       controls.innerHTML = `
         <label>
-          <span>Quantize</span>
-          <select class="quantize-select">
-            <option value="quarter">4tel</option>
-            <option value="eighth">8tel</option>
-            <option value="sixteenth" selected>16tel</option>
-            <option value="triplet">Triplet</option>
-          </select>
-        </label>
-        <label>
           <span>Length</span>
-          <select class="length-select">
-            ${STEP_LENGTH_OPTIONS.map((length) => `<option value="${length}">${length}</option>`).join("")}
-          </select>
+          <span class="length-control">
+            <input class="length-input" type="number" min="1" max="${STEP_COUNT}" step="1" value="${track.stepLength}">
+            <span class="length-quick-buttons" aria-label="${track.name} quick sequence length">
+              <button type="button" data-length="4">4</button>
+              <button type="button" data-length="8">8</button>
+              <button type="button" data-length="16">16</button>
+              <button type="button" data-length="64">64</button>
+            </span>
+          </span>
         </label>
         <label>
           <span>Level</span>
@@ -955,10 +1237,9 @@ export function createSequencer({
 
       row.append(head, trackSwitches, sampleTools, stepStack, snapshotSlots, controls);
       trackList.appendChild(row);
-      row.querySelector(".quantize-select").value = track.quantize;
-      row.querySelector(".length-select").value = String(track.stepLength);
+      row.querySelector(".length-input").value = String(track.stepLength);
 
-      row.querySelector(".track-audition").addEventListener("click", () => audio.trigger(track.buffer, track.level));
+      row.addEventListener("pointerdown", () => selectTrack(track.id));
       row.querySelector(".snare-fx-knob")?.addEventListener("pointerdown", (event) => {
         const knob = event.currentTarget;
         event.preventDefault();
@@ -1020,30 +1301,39 @@ export function createSequencer({
       row.querySelector(".level-slider").addEventListener("input", (event) => {
         track.level = Number(event.target.value) / 100;
       });
-      row.querySelector(".quantize-select").addEventListener("change", (event) => {
-        track.quantize = event.target.value;
-      });
-      row.querySelector(".length-select").addEventListener("change", (event) => {
-        track.stepLength = Number(event.target.value);
+      row.querySelector(".length-input").addEventListener("change", (event) => {
+        track.stepLength = Math.max(1, Math.min(STEP_COUNT, Math.round(Number(event.target.value || STEP_COUNT))));
+        event.target.value = String(track.stepLength);
         render();
         paintPlayhead();
+      });
+      row.querySelectorAll(".length-quick-buttons button").forEach((button) => {
+        button.addEventListener("click", () => {
+          track.stepLength = Math.max(1, Math.min(STEP_COUNT, Number(button.dataset.length || track.stepLength)));
+          render();
+          paintPlayhead();
+        });
       });
       steps.addEventListener("pointerdown", (event) => {
         const button = event.target.closest(".step");
         if (!button || button.disabled) return;
         event.preventDefault();
         const rawStep = Number(button.dataset.step);
-        const step = quantizedStep(rawStep, track.quantize, track.stepLength);
+        const step = quantizedStep(rawStep, state.drawQuantize, track.stepLength);
         if (step >= track.stepLength) return;
+        if (state.eraseStepsHeld && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+          paintState = { track, active: false };
+          setStepState(track, button, step, false);
+          return;
+        }
         if (track.id === 2 && event.shiftKey) {
           const params = track.stepParams[step];
           params.flam = !normalizeFlam(params.flam);
           track.activeSteps.add(step);
-          const targetButton = document.querySelector(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`);
-          if (targetButton) {
+          updateVisibleStepButtons(track, step, (targetButton) => {
             targetButton.dataset.flam = String(params.flam);
-          }
-          setStepState(track, targetButton || button, step, true);
+          });
+          setStepState(track, button, step, true);
           paintState = null;
           return;
         }
@@ -1116,18 +1406,16 @@ export function createSequencer({
         if (track.id === 4 && event.shiftKey) {
           const next = nextPitch(track.stepParams[step].pitch, event.altKey ? -1 : 1);
           track.stepParams[step].pitch = next;
-          const targetButton = document.querySelector(`.track-row[data-track="${track.id}"] .step[data-step="${step}"]`);
-          if (targetButton) {
+          updateVisibleStepButtons(track, step, (targetButton) => {
             targetButton.dataset.pitch = String(next);
             targetButton.dataset.pitchLabel = pitchLabel(next);
-          }
+          });
           track.activeSteps.add(step);
-          setStepState(track, targetButton || button, step, true);
+          setStepState(track, button, step, true);
           return;
         }
-        const nextActive = !track.activeSteps.has(step);
-        paintState = { track, active: nextActive };
-        setStepState(track, button, step, nextActive);
+        paintState = { track, active: true };
+        setStepState(track, button, step, true);
       });
       steps.addEventListener("pointermove", (event) => {
         if (ratchetDrag && ratchetDrag.track === track && ratchetDrag.pointerId === event.pointerId && event.buttons === 1) {
@@ -1200,7 +1488,7 @@ export function createSequencer({
         if (!paintState || paintState.track !== track || event.buttons !== 1) return;
         const button = event.target.closest(".step");
         if (!button || button.disabled) return;
-        const step = quantizedStep(Number(button.dataset.step), track.quantize, track.stepLength);
+        const step = quantizedStep(Number(button.dataset.step), state.drawQuantize, track.stepLength);
         setStepState(track, button, step, paintState.active);
       });
       steps.addEventListener("pointerup", (event) => {
@@ -1228,6 +1516,13 @@ export function createSequencer({
         ratchetDrag = null;
         snareRollDrag = null;
         velocityDrag = null;
+      });
+      steps.addEventListener("dblclick", (event) => {
+        const button = event.target.closest(".step");
+        if (!button || button.disabled) return;
+        event.preventDefault();
+        const step = quantizedStep(Number(button.dataset.step), state.drawQuantize, track.stepLength);
+        setStepState(track, button, step, false);
       });
       steps.addEventListener("pointerleave", (event) => {
         if (event.buttons !== 1) paintState = null;
@@ -1259,6 +1554,7 @@ export function createSequencer({
           drop.title = file.name;
           drop.querySelector("span").textContent = "";
           row.classList.add("has-sample");
+          selectTrack(track.id);
         },
       });
       drop.addEventListener("click", (event) => {
@@ -1269,6 +1565,7 @@ export function createSequencer({
         drop.title = "Drop sample";
         drop.querySelector("span").innerHTML = "drop<br>sample";
         row.classList.remove("has-sample");
+        updateInspector();
       });
     });
   }
@@ -1374,6 +1671,7 @@ export function createSequencer({
           for (let hit = 0; hit < ratchet; hit += 1) {
             const hatDrift = 2 ** (((Math.random() * 0.36) - 0.18) / 12);
             triggerDrum(track.buffer, (track.level * velocity) / Math.sqrt(ratchet), {
+              ...envelopeOptions(track),
               delay: scheduleLead + swingDelay + ratchetDelaySeconds(hit, ratchet, currentStepMs / 1000, mode),
               playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
             });
@@ -1382,6 +1680,7 @@ export function createSequencer({
           const params = track.stepParams[localStep];
           const velocity = normalizeVelocity(params.velocity);
           const voice = triggerDrum(track.buffer, track.level * velocity, {
+            ...envelopeOptions(track),
             delay: scheduleLead + swingDelay,
             timeHumanize: true,
             onended: () => {
@@ -1397,6 +1696,7 @@ export function createSequencer({
             for (let hit = 0; hit < roll; hit += 1) {
               const rollHumanize = snareRollHumanize(hit, roll, currentStepMs / 1000, velocity);
               triggerDrum(track.buffer, track.level * snareRollVelocity(hit, roll, velocity) * rollHumanize.levelTrim, {
+                ...envelopeOptions(track),
                 delay: scheduleLead + swingDelay + snareRollDelaySeconds(hit, roll, currentStepMs / 1000),
                 playbackRate: pitchRate(params.pitch) * rollHumanize.playbackRate,
                 sampleOffset: rollHumanize.sampleOffset,
@@ -1410,11 +1710,13 @@ export function createSequencer({
             }
           } else if (normalizeFlam(params.flam)) {
             triggerDrum(track.buffer, track.level * 0.62 * velocity, {
+              ...envelopeOptions(track),
               delay: scheduleLead + swingDelay,
               playbackRate: 2 ** ((normalizePitch(params.pitch) - 0.7) / 12),
               timeHumanize: false,
             });
             triggerDrum(track.buffer, track.level * velocity, {
+              ...envelopeOptions(track),
               delay: scheduleLead + swingDelay + flamDelaySeconds(currentStepMs / 1000),
               playbackRate: 2 ** ((normalizePitch(params.pitch) + 0.35) / 12),
               timeHumanize: false,
@@ -1428,6 +1730,7 @@ export function createSequencer({
             const repeatContinues = track.activeSteps.has(nextStep) || track.activeSteps.has(nextTwoStep);
             const repeatHumanize = fastRepeat ? snareFastRepeatHumanize(currentStepMs / 1000, velocity, repeatContinues, state.snareRepeatFx) : null;
             triggerDrum(track.buffer, track.level * velocity * (repeatHumanize?.levelTrim || 1), {
+              ...envelopeOptions(track),
               delay: scheduleLead + swingDelay,
               playbackRate: pitchRate(params.pitch) * (repeatHumanize?.playbackRate || 1),
               sampleOffset: repeatHumanize?.sampleOffset || 0,
@@ -1443,6 +1746,7 @@ export function createSequencer({
           const params = track.stepParams[localStep];
           const velocity = track.id === 1 || track.id === 3 ? normalizeVelocity(params.velocity) : 1;
           triggerDrum(track.buffer, track.level * velocity, {
+            ...envelopeOptions(track),
             delay: scheduleLead + swingDelay,
             timeHumanize: track.id > 3,
           });
@@ -1461,6 +1765,7 @@ export function createSequencer({
             if (track.id === 4) chokeOpenHat(tripletDelay);
             if (track.id === 5) {
               const voice = triggerDrum(track.buffer, track.level * 0.92 * normalizeVelocity(params.velocity), {
+                ...envelopeOptions(track),
                 delay: tripletDelay,
                 playbackRate: 1,
                 onended: () => {
@@ -1470,6 +1775,7 @@ export function createSequencer({
               if (voice) state.openHatVoices.push(voice);
             } else {
               triggerDrum(track.buffer, track.level * 0.92 * (track.id === 4 ? normalizeVelocity(params.velocity) : 1), {
+                ...envelopeOptions(track),
                 delay: tripletDelay,
                 playbackRate: track.id === 4 ? pitchRate(params.pitch) : 1,
               });
@@ -1508,7 +1814,9 @@ export function createSequencer({
     audio.resume();
     state.playing = true;
     state.nextStepTime = audio.context.currentTime + 0.035;
-    playButton.textContent = "Playing";
+    playButton.textContent = "Stop";
+    playButton.classList.add("is-playing");
+    playButton.setAttribute("aria-pressed", "true");
     onPlay?.();
     schedulerTick();
     state.timer = window.setInterval(schedulerTick, SCHEDULER_LOOKAHEAD_MS);
@@ -1556,15 +1864,151 @@ export function createSequencer({
     state.loopCount = 0;
     silence();
     playButton.textContent = "Play";
+    playButton.classList.remove("is-playing");
+    playButton.setAttribute("aria-pressed", "false");
     onStop?.();
     document.querySelectorAll(".step.is-current").forEach((step) => step.classList.remove("is-current"));
     document.querySelectorAll(".triplet-step.is-current").forEach((step) => step.classList.remove("is-current"));
   }
 
+  function togglePlayback() {
+    if (state.playing) {
+      stop();
+      return;
+    }
+    play();
+  }
+
+  function canvasPoint(event, canvas) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
+      y: ((event.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
+    };
+  }
+
+  function nearestEnvelopeHandle(point, geometry) {
+    const handles = [
+      ["start", geometry.startPoint],
+      ["attack", geometry.attackPoint],
+      ["hold", geometry.holdPoint],
+      ["decay", geometry.decayPoint],
+    ];
+    let best = null;
+    handles.forEach(([name, handle]) => {
+      const distance = Math.hypot(point.x - handle.x, point.y - handle.y);
+      if (!best || distance < best.distance) best = { name, distance };
+    });
+    return best?.distance <= 24 ? best.name : null;
+  }
+
+  function setEnvelopeFromPoint(track, handle, point, canvas) {
+    const base = defaultEnvelope(track.id);
+    const envelope = { ...base, ...(track.envelope || {}) };
+    const geometry = envelopeGeometry(track, canvas.width, canvas.height);
+    if (handle === "start") {
+      envelope.start = Math.max(0, Math.min(99.8, ((point.x - geometry.left) / Math.max(1, geometry.usableWidth)) * 100));
+    }
+    if (handle === "attack") {
+      const startSeconds = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100 * geometry.duration;
+      const seconds = Math.max(0, ((point.x - geometry.left) / Math.max(1, geometry.usableWidth)) * geometry.duration - startSeconds);
+      envelope.attack = Math.max(0, Math.min(100, (seconds / AHD_ATTACK_MAX) * 100));
+    }
+    if (handle === "hold") {
+      const startSeconds = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100 * geometry.duration;
+      const attackSeconds = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100 * AHD_ATTACK_MAX;
+      const seconds = Math.max(0, ((point.x - geometry.left) / Math.max(1, geometry.usableWidth)) * geometry.duration - startSeconds - attackSeconds);
+      envelope.hold = Math.max(0, Math.min(100, (seconds / AHD_HOLD_MAX) * 100));
+    }
+    if (handle === "decay") {
+      const startSeconds = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100 * geometry.duration;
+      const attackSeconds = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100 * AHD_ATTACK_MAX;
+      const holdSeconds = Math.max(0, Math.min(100, Number(envelope.hold || 0))) / 100 * AHD_HOLD_MAX;
+      const seconds = Math.max(0.004, ((point.x - geometry.left) / Math.max(1, geometry.usableWidth)) * geometry.duration - startSeconds - attackSeconds - holdSeconds);
+      envelope.decay = Math.max(0, Math.min(100, ((seconds - 0.004) / AHD_DECAY_MAX) * 100));
+    }
+    track.envelope = envelope;
+    updateInspector();
+  }
+
   function init() {
+    if (!transportBound) {
+      playButton?.addEventListener("click", togglePlayback);
+      stopButton?.addEventListener("click", stop);
+      inspectorPlayButton?.addEventListener("click", () => {
+        const track = selectedTrack();
+        if (!track) return;
+        triggerDrum(track.buffer, track.level, envelopeOptions(track));
+      });
+      transportBound = true;
+    }
     render();
     renderGlobalSnapshots();
     updatePerformanceButtons();
+    try {
+      updateInspector();
+    } catch (error) {
+      console.error("Drum inspector update failed.", error);
+    }
+    drawQuantizeSelect?.addEventListener("change", () => {
+      state.drawQuantize = drawQuantizeSelect.value || "sixteenth";
+      state.tracks.forEach((track) => {
+        track.quantize = state.drawQuantize;
+      });
+    });
+    inspectorWaveform?.addEventListener("pointerdown", (event) => {
+      const track = selectedTrack();
+      if (!track) return;
+      const point = canvasPoint(event, inspectorWaveform);
+      const handle = nearestEnvelopeHandle(point, envelopeGeometry(track, inspectorWaveform.width, inspectorWaveform.height));
+      if (!handle) return;
+      event.preventDefault();
+      inspectorWaveform.setPointerCapture?.(event.pointerId);
+      setEnvelopeFromPoint(track, handle, point, inspectorWaveform);
+      const move = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
+        setEnvelopeFromPoint(track, handle, canvasPoint(moveEvent, inspectorWaveform), inspectorWaveform);
+      };
+      const up = (upEvent) => {
+        if (upEvent.pointerId !== event.pointerId) return;
+        inspectorWaveform.removeEventListener("pointermove", move);
+        inspectorWaveform.removeEventListener("pointerup", up);
+        inspectorWaveform.removeEventListener("pointercancel", up);
+      };
+      inspectorWaveform.addEventListener("pointermove", move);
+      inspectorWaveform.addEventListener("pointerup", up);
+      inspectorWaveform.addEventListener("pointercancel", up);
+    });
+    inspectorBalanceInput?.addEventListener("input", () => {
+      const track = selectedTrack();
+      if (!track) return;
+      track.balance = Math.max(-100, Math.min(100, Number(inspectorBalanceInput.value || 0)));
+      updateInspector();
+    });
+    [
+      ["log", inspectorDecayLogButton],
+      ["lin", inspectorDecayLinButton],
+    ].forEach(([curve, button]) => {
+      button?.addEventListener("click", () => {
+        const track = selectedTrack();
+        if (!track) return;
+        track.envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), decayCurve: curve };
+        updateInspector();
+      });
+    });
+    [
+      ["start", inspectorStartInput],
+      ["attack", inspectorAttackInput],
+      ["hold", inspectorHoldInput],
+      ["decay", inspectorDecayInput],
+    ].forEach(([key, control]) => {
+      control?.addEventListener("input", () => {
+        const track = selectedTrack();
+        if (!track) return;
+        track.envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), [key]: Math.max(0, Math.min(100, Number(control.value || 0))) };
+        updateInspector();
+      });
+    });
     muteButton?.addEventListener("click", () => {
       performanceState.muted = !performanceState.muted;
       if (performanceState.muted) silence();
@@ -1579,8 +2023,20 @@ export function createSequencer({
     autoFillSelect?.addEventListener("change", () => {
       if (autoFillSelect.value === "off") clearAllGeneratedFills();
     });
-    playButton.addEventListener("click", play);
-    stopButton.addEventListener("click", stop);
+    window.addEventListener("keydown", (event) => {
+      if (isEditableTarget(event.target)) return;
+      if (event.key?.toLowerCase() !== "e") return;
+      state.eraseStepsHeld = true;
+    });
+    window.addEventListener("keyup", (event) => {
+      if (event.key?.toLowerCase() !== "e") return;
+      state.eraseStepsHeld = false;
+      paintState = null;
+    });
+    window.addEventListener("blur", () => {
+      state.eraseStepsHeld = false;
+      paintState = null;
+    });
     stepPageButtons?.forEach((button) => {
       button.addEventListener("click", () => {
         state.visiblePage = Number(button.dataset.page || 0);
@@ -1608,9 +2064,11 @@ export function createSequencer({
         pad: track.pad,
         fileName: track.fileName,
         level: track.level,
+        balance: track.balance,
         muted: track.muted,
         solo: track.solo,
         quantize: track.quantize,
+        envelope: { ...defaultEnvelope(track.id), ...(track.envelope || {}) },
         stepLength: track.stepLength,
         activeSteps: [...track.activeSteps],
         tripletSteps: [...track.tripletSteps],
@@ -1620,6 +2078,50 @@ export function createSequencer({
         buffer: await audio.serializeBuffer(track.buffer),
         bufferInfo: audio.bufferInfo(track.buffer),
       }))),
+    };
+  }
+
+  function getPatternExport() {
+    return {
+      bpm: Number(bpmInput.value || 120),
+      swing: Number(swingSelect?.value || 50),
+      density: Number(densityInput?.value || 60),
+      autoFill: autoFillSelect?.value || "off",
+      stepCount: STEP_COUNT,
+      stepsPerBeat: NORMAL_STEPS_PER_BEAT,
+      visibleStepPage: state.visiblePage,
+      tracks: state.tracks.map((track) => ({
+        id: track.id,
+        name: track.name,
+        pad: track.pad,
+        fileName: track.fileName === "drop sample" ? "" : track.fileName,
+        level: track.level,
+        balance: track.balance,
+        muted: track.muted,
+        solo: track.solo,
+        quantize: track.quantize,
+        stepLength: track.stepLength,
+        events: [...track.activeSteps]
+          .filter((step) => step < track.stepLength)
+          .sort((a, b) => a - b)
+          .map((step) => ({
+            step,
+            beat: step / NORMAL_STEPS_PER_BEAT,
+            velocity: normalizeVelocity(track.stepParams[step]?.velocity),
+            pitch: normalizePitch(track.stepParams[step]?.pitch),
+            ratchet: normalizeRatchet(track.stepParams[step]?.ratchet),
+            ratchetMode: normalizeRatchetMode(track.stepParams[step]?.ratchetMode),
+            flam: normalizeFlam(track.stepParams[step]?.flam),
+            snareRoll: normalizeSnareRoll(track.stepParams[step]?.snareRoll),
+          })),
+        tripletEvents: [...track.tripletSteps]
+          .filter((step) => step < trackTripletLength(track))
+          .sort((a, b) => a - b)
+          .map((step) => ({
+            step,
+            beat: Math.floor(step / TRIPLETS_PER_BEAT) + (step % TRIPLETS_PER_BEAT) / TRIPLETS_PER_BEAT,
+          })),
+      })),
     };
   }
 
@@ -1635,9 +2137,11 @@ export function createSequencer({
       track.buffer = await audio.deserializeBuffer(savedTrack.buffer);
       track.fileName = savedTrack.fileName || "drop sample";
       track.level = Number.isFinite(savedTrack.level) ? savedTrack.level : track.level;
+      track.balance = Number.isFinite(savedTrack.balance) ? savedTrack.balance : 0;
       track.muted = Boolean(savedTrack.muted);
       track.solo = Boolean(savedTrack.solo);
       track.quantize = savedTrack.quantize || "sixteenth";
+      track.envelope = { ...defaultEnvelope(track.id), ...(savedTrack.envelope || {}) };
       track.stepLength = Number(savedTrack.stepLength || STEP_COUNT);
       track.activeSteps = new Set(savedTrack.activeSteps || []);
       track.tripletSteps = new Set(savedTrack.tripletSteps || []);
@@ -1655,6 +2159,7 @@ export function createSequencer({
     writeStoredTrackSnapshots(state.tracks);
     render();
     paintPlayhead();
+    updateInspector();
   }
 
   function resetMute() {
@@ -1677,5 +2182,5 @@ export function createSequencer({
     paintPlayhead();
   }
 
-  return { getKit, init, loadKit, play, resetMute, resetSolo, silence, stop };
+  return { getKit, getPatternExport, init, loadKit, play, resetMute, resetSolo, silence, stop };
 }

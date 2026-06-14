@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=drum-filter4";
-import { createBassModule } from "./modules/bass-module.js?v=drum-filter4";
-import { createKitStorage } from "./modules/kit-storage.js?v=drum-filter4";
-import { createMixModule } from "./modules/mix-module.js?v=drum-filter4";
-import { createSequencer } from "./modules/sequencer.js?v=drum-filter4";
-import { createSynthModule } from "./modules/synth-module.js?v=drum-filter4";
+import { createAudioEngine } from "./modules/audio-engine.js?v=prototype-repair4";
+import { createBassModule } from "./modules/bass-module.js?v=prototype-repair4";
+import { createKitStorage } from "./modules/kit-storage.js?v=prototype-repair4";
+import { createMixModule } from "./modules/mix-module.js?v=prototype-repair4";
+import { createSequencer } from "./modules/sequencer.js?v=prototype-repair4";
+import { createSynthModule } from "./modules/synth-module.js?v=prototype-repair4";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -53,6 +53,20 @@ const sequencer = createSequencer({
   swingSelect: document.querySelector("#swingSelect"),
   densityInput: document.querySelector("#densityInput"),
   autoFillSelect: document.querySelector("#autoFillSelect"),
+  drawQuantizeSelect: document.querySelector("#drumDrawQuantize"),
+  inspectorName: document.querySelector("#drumInspectorName"),
+  inspectorSample: document.querySelector("#drumInspectorSample"),
+  inspectorPlayButton: document.querySelector("#drumInspectorPlay"),
+  inspectorWaveform: document.querySelector("#drumInspectorWaveform"),
+  inspectorEnvelopeReadout: document.querySelector("#drumEnvelopeReadout"),
+  inspectorDecayLogButton: document.querySelector("#drumDecayLogButton"),
+  inspectorDecayLinButton: document.querySelector("#drumDecayLinButton"),
+  inspectorStartInput: null,
+  inspectorAttackInput: null,
+  inspectorHoldInput: null,
+  inspectorDecayInput: null,
+  inspectorBalanceInput: document.querySelector("#drumBalanceInput"),
+  inspectorBalanceValue: document.querySelector("#drumBalanceValue"),
   globalSnapshotRoot: document.querySelector("#globalDrumSnapshots"),
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),
@@ -86,8 +100,10 @@ const projectSaveForm = document.querySelector("#projectSaveForm");
 const projectNameInput = document.querySelector("#projectNameInput");
 const projectSelect = document.querySelector("#projectSelect");
 const projectLoadButton = document.querySelector("#projectLoadButton");
+const projectFolderButton = document.querySelector("#projectFolderButton");
 const projectDuplicateButton = document.querySelector("#projectDuplicateButton");
 const projectDeleteButton = document.querySelector("#projectDeleteButton");
+const sequenceExportButton = document.querySelector("#sequenceExportButton");
 const projectStatus = document.querySelector("#projectStatus");
 const muteResetButton = document.querySelector("#muteResetButton");
 const soloResetButton = document.querySelector("#soloResetButton");
@@ -97,6 +113,7 @@ const drumCutoffValue = document.querySelector("#drumCutoffValue");
 const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
 const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
+let projectDirectoryHandle = null;
 
 const UI_MODE_STORAGE_KEY = "marquis-mpc-ui-mode";
 
@@ -119,6 +136,15 @@ function updateDrumCutoff(value) {
   audioEngine.setDrumCutoff?.(normalized);
   drumCutoffValue.textContent = formatDrumCutoff(normalized);
   drumCutoffInput?.style.setProperty("--fader-fill", `${normalized}%`);
+}
+
+function initModuleSafely(name, initFn) {
+  try {
+    initFn();
+  } catch (error) {
+    console.error(`${name} init failed.`, error);
+    setProjectStatus(`${name} init failed. Check console.`);
+  }
 }
 
 function flashResetButton(button) {
@@ -227,6 +253,7 @@ async function refreshKitList(selectedName = "") {
   if (selectedName && [...kitSelect.options].some((option) => option.value === selectedName)) {
     kitSelect.value = selectedName;
   }
+  updateMemoryButtonStates();
 }
 
 async function refreshProjectList(selectedName = "") {
@@ -242,6 +269,18 @@ async function refreshProjectList(selectedName = "") {
   if (selectedName && [...projectSelect.options].some((option) => option.value === selectedName)) {
     projectSelect.value = selectedName;
   }
+  updateMemoryButtonStates();
+}
+
+function updateMemoryButtonStates() {
+  const hasProject = Boolean(projectSelect?.value);
+  const hasKit = Boolean(kitSelect?.value);
+  [projectLoadButton, projectDuplicateButton, projectDeleteButton].forEach((button) => {
+    if (button) button.disabled = !hasProject;
+  });
+  [kitLoadButton, kitExportButton].forEach((button) => {
+    if (button) button.disabled = !hasKit;
+  });
 }
 
 async function createProjectSnapshot(name) {
@@ -260,6 +299,45 @@ async function createProjectSnapshot(name) {
     bass: bassModule.getSnapshot?.() || null,
     synth: synthModule.getSnapshot?.() || null,
   };
+}
+
+function downloadJsonFile(fileName, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function createSequencingExport() {
+  const name = String(projectNameInput?.value || projectSelect?.value || "mc-sq01-sketch").trim() || "mc-sq01-sketch";
+  return {
+    fileType: "mc-sq01-sequencing",
+    version: 1,
+    name,
+    createdWith: "MC-SQ01 Prototype",
+    exportedAt: new Date().toISOString(),
+    timing: {
+      bpm: Number(bpmInput.value || 120),
+      ppq: 480,
+      drumStep: "1/16",
+    },
+    modules: {
+      drums: sequencer.getPatternExport?.() || null,
+      bass: bassModule.getSnapshot?.() || null,
+      synth: synthModule.getSnapshot?.() || null,
+    },
+  };
+}
+
+function exportSequencingData() {
+  const data = createSequencingExport();
+  downloadJsonFile(`${safeFileName(data.name)}.mc-seq.json`, data);
+  setProjectStatus(`Sequencing exportiert: ${data.name}`);
 }
 
 async function saveProject(name) {
@@ -415,6 +493,14 @@ async function restoreKitDirectory() {
   }
 }
 
+async function restoreProjectDirectory() {
+  if (!("showDirectoryPicker" in window)) return;
+  projectDirectoryHandle = await kitStorage.loadSetting("projectDirectoryHandle");
+  if (projectDirectoryHandle) {
+    setProjectStatus(`Project Folder bereit: ${projectDirectoryHandle.name}`);
+  }
+}
+
 async function chooseKitDirectory() {
   if (!("showDirectoryPicker" in window)) {
     setKitStatus("Dieser Browser unterstützt keinen direkten Kit-Ordner. Export landet im Download-Ordner.");
@@ -429,6 +515,22 @@ async function chooseKitDirectory() {
   await kitStorage.saveSetting("kitDirectoryHandle", directoryHandle);
   setKitStatus(`Kit Folder gesetzt: ${directoryHandle.name}`);
   return kitDirectoryHandle;
+}
+
+async function chooseProjectDirectory() {
+  if (!("showDirectoryPicker" in window)) {
+    setProjectStatus("Dieser Browser unterstützt keinen direkten Project Folder.");
+    return null;
+  }
+  const directoryHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+  if (!(await directoryIsWritable(directoryHandle))) {
+    setProjectStatus("Kein Schreibzugriff auf den Project Folder.");
+    return null;
+  }
+  projectDirectoryHandle = directoryHandle;
+  await kitStorage.saveSetting("projectDirectoryHandle", directoryHandle);
+  setProjectStatus(`Project Folder gesetzt: ${directoryHandle.name}`);
+  return projectDirectoryHandle;
 }
 
 async function writeKitToDirectory(kit) {
@@ -485,6 +587,9 @@ moduleNavButtons.forEach((button) => {
   });
 });
 
+projectSelect?.addEventListener("change", updateMemoryButtonStates);
+kitSelect?.addEventListener("change", updateMemoryButtonStates);
+
 projectSaveForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
@@ -520,6 +625,19 @@ projectDeleteButton?.addEventListener("click", async () => {
   } catch (error) {
     console.error(error);
     setProjectStatus("Projekt konnte nicht gelöscht werden.");
+  }
+});
+
+sequenceExportButton?.addEventListener("click", exportSequencingData);
+
+projectFolderButton?.addEventListener("click", async () => {
+  try {
+    await chooseProjectDirectory();
+  } catch (error) {
+    if (error?.name !== "AbortError") {
+      console.error(error);
+      setProjectStatus("Project Folder konnte nicht gesetzt werden.");
+    }
   }
 });
 
@@ -640,12 +758,13 @@ kitLoadButton?.addEventListener("click", async () => {
 initUiMode();
 updateDrumCutoff(drumCutoffInput?.value || 100);
 drumCutoffInput?.addEventListener("input", () => updateDrumCutoff(drumCutoffInput.value));
-sequencer.init();
-bassModule.init();
-synthModule.init();
-mixModule.init();
-Promise.all([refreshKitList(), refreshProjectList(), protectBrowserStorage(), restoreKitDirectory()])
-  .then(([, , persistent]) => {
+initModuleSafely("Drum sequencer", () => sequencer.init());
+initModuleSafely("Bass module", () => bassModule.init());
+initModuleSafely("Synth module", () => synthModule.init());
+initModuleSafely("Mix module", () => mixModule.init());
+Promise.all([restoreKitDirectory(), restoreProjectDirectory(), refreshProjectList(), protectBrowserStorage()])
+  .then(async ([, , , persistent]) => {
+    await refreshKitList();
     if (persistent) {
       setKitStatus("Kit-Speicher bereit. Browser-Speicher ist geschützt.");
       setProjectStatus("Project Memory bereit. Browser-Speicher ist geschützt.");

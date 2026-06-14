@@ -270,6 +270,8 @@ export function createBassModule({
     playing: false,
     pattern: defaultPattern(),
     snapshots: readStoredBassSnapshots(),
+    activeSnapshotSlot: null,
+    previousSnapshotSlot: null,
   };
   let tuneDrag = null;
   let cutoffDrag = null;
@@ -360,7 +362,7 @@ export function createBassModule({
     };
   }
 
-  function applyBassSnapshot(snapshot) {
+  function applyBassSnapshot(snapshot, slotIndex = null) {
     if (!snapshot) return;
     const controls = snapshot.controls || {};
     if (rootSelect) rootSelect.value = controls.root || "45";
@@ -393,7 +395,13 @@ export function createBassModule({
         cutoff: Number.isFinite(Number(step.cutoff)) ? Math.max(0, Math.min(100, Math.round(Number(step.cutoff)))) : null,
       };
     });
+    if (Number.isFinite(slotIndex) && state.activeSnapshotSlot !== slotIndex) {
+      state.previousSnapshotSlot = state.activeSnapshotSlot;
+    }
+    state.activeSnapshotSlot = Number.isFinite(slotIndex) ? slotIndex : null;
     renderPattern();
+    renderSnapshots();
+    renderChainSlots();
   }
 
   function ensureAudio() {
@@ -508,7 +516,7 @@ export function createBassModule({
     snapshotRoot.innerHTML = "";
     state.snapshots.forEach((snapshot, slotIndex) => {
       const button = document.createElement("button");
-      button.className = `snapshot-slot${snapshot ? " is-saved" : ""}`;
+      button.className = `snapshot-slot${snapshot ? " is-saved" : ""}${state.activeSnapshotSlot === slotIndex ? " is-active" : ""}${state.previousSnapshotSlot === slotIndex ? " is-previous" : ""}`;
       button.type = "button";
       button.textContent = String(slotIndex + 1);
       button.title = snapshot
@@ -517,6 +525,8 @@ export function createBassModule({
       button.addEventListener("click", (event) => {
         if (event.altKey) {
           state.snapshots[slotIndex] = null;
+          if (state.activeSnapshotSlot === slotIndex) state.activeSnapshotSlot = null;
+          if (state.previousSnapshotSlot === slotIndex) state.previousSnapshotSlot = null;
           writeStoredBassSnapshots(state.snapshots);
           renderSnapshots();
           renderChainSlots();
@@ -524,12 +534,14 @@ export function createBassModule({
         }
         if (!state.snapshots[slotIndex] || event.shiftKey) {
           state.snapshots[slotIndex] = createBassSnapshot();
+          if (state.activeSnapshotSlot !== slotIndex) state.previousSnapshotSlot = state.activeSnapshotSlot;
+          state.activeSnapshotSlot = slotIndex;
           writeStoredBassSnapshots(state.snapshots);
           renderSnapshots();
           renderChainSlots();
           return;
         }
-        applyBassSnapshot(state.snapshots[slotIndex]);
+        applyBassSnapshot(state.snapshots[slotIndex], slotIndex);
       });
       snapshotRoot.appendChild(button);
     });
@@ -537,7 +549,7 @@ export function createBassModule({
 
   function loadSnapshotSlot(slotIndex) {
     const snapshot = state.snapshots[slotIndex];
-    if (snapshot) applyBassSnapshot(snapshot);
+    if (snapshot) applyBassSnapshot(snapshot, slotIndex);
   }
 
   function activeChainSlots() {
