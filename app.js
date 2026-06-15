@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=synthgen-leaps1";
-import { createBassModule } from "./modules/bass-module.js?v=synthgen-leaps1";
-import { createKitStorage } from "./modules/kit-storage.js?v=synthgen-leaps1";
-import { createMixModule } from "./modules/mix-module.js?v=synthgen-leaps1";
-import { createSequencer } from "./modules/sequencer.js?v=synthgen-leaps1";
-import { createSynthModule } from "./modules/synth-module.js?v=synthgen-leaps1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=steplen-gen1";
+import { createBassModule } from "./modules/bass-module.js?v=steplen-gen1";
+import { createKitStorage } from "./modules/kit-storage.js?v=steplen-gen1";
+import { createMixModule } from "./modules/mix-module.js?v=steplen-gen1";
+import { createSequencer } from "./modules/sequencer.js?v=steplen-gen1";
+import { createSynthModule } from "./modules/synth-module.js?v=steplen-gen1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {

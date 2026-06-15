@@ -3511,6 +3511,11 @@ export function createSynthModule({
     sorted.forEach((event) => notes.push(event));
   }
 
+  function replaceNotesInsideLoop(generatedNotes, loopStart, loopEnd) {
+    const preserved = state.notes.filter((event) => event.start < loopStart || event.start >= loopEnd);
+    state.notes = [...preserved, ...generatedNotes].map(clampNoteToTimeline);
+  }
+
   function generateMidiPhrase() {
     const { rootNote, scaleName, intervals } = harmonicContext();
     const grid = snapGrid();
@@ -3630,7 +3635,7 @@ export function createSynthModule({
     constrainGeneratedNotesToOctave(phraseNotes, root, intervals, baseOctave);
     forceRootStart(phraseNotes, root, intervals, baseOctave, loopStart, Math.min(bar, phraseLength));
 
-    state.notes = phraseNotes;
+    replaceNotesInsideLoop(phraseNotes, loopStart, loopEnd);
     state.selectedIndices.clear();
     state.selectedIndex = null;
     sortNotesKeepSelection();

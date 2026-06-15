@@ -165,11 +165,29 @@ function addBasicHit(activeSteps, stepParams, step, velocity = 1) {
   stepParams[step].velocity = normalizeVelocity(velocity);
 }
 
-function generatedSequence(trackId, density = 60) {
+function patternStep(step, patternLength) {
+  const length = Math.max(1, Math.min(STEP_COUNT, Math.round(Number(patternLength || STEP_COUNT))));
+  if (length >= STEP_COUNT) return step;
+  const barStep = ((step % 16) + 16) % 16;
+  return Math.min(length - 1, Math.round((barStep / 16) * length));
+}
+
+function generatedSequence(trackId, density = 60, stepLength = STEP_COUNT) {
   const activeSteps = new Set();
   const stepParams = emptyStepParams();
-  const bars = [0, 16, 32, 48];
+  const patternLength = Math.max(1, Math.min(STEP_COUNT, Math.round(Number(stepLength || STEP_COUNT))));
+  const bars = Array.from({ length: Math.ceil(patternLength / 16) }, (_, index) => index * 16).filter((step) => step < patternLength);
   const amount = densityAmount(density);
+  const finalizeSequence = () => {
+    const finalSteps = new Set();
+    const finalParams = emptyStepParams();
+    activeSteps.forEach((step) => {
+      const wrapped = patternStep(step, patternLength);
+      finalSteps.add(wrapped);
+      finalParams[wrapped] = { ...finalParams[wrapped], ...stepParams[step] };
+    });
+    return { activeSteps: finalSteps, stepParams: finalParams };
+  };
 
   if (trackId === 1) {
     everyStep(16, 0).forEach((step) => addBasicHit(activeSteps, stepParams, step, randomBetween(1.08, 1.18)));
@@ -300,7 +318,7 @@ function generatedSequence(trackId, density = 60) {
     addSteps(activeSteps, [15, 31, 47, 63], densityProbability(0.5, density));
   }
 
-  return { activeSteps, stepParams };
+  return finalizeSequence();
 }
 
 function generatedFill(trackId, density = 60, fillStart = 48) {
@@ -636,6 +654,7 @@ export function createSequencer({
     globalSnapshots: readStoredGlobalDrumSnapshots(),
     activeGlobalSnapshotSlot: null,
     previousGlobalSnapshotSlot: null,
+    autoFillPatterns: new Map(),
     selectedTrackId: 1,
     drawQuantize: "sixteenth",
     timer: null,
@@ -1307,13 +1326,12 @@ export function createSequencer({
         row.classList.toggle("is-solo", track.solo);
       });
       generateButton.addEventListener("click", () => {
-        const sequence = generatedSequence(track.id, densityInput?.value);
+        const sequence = generatedSequence(track.id, densityInput?.value, track.stepLength);
         track.activeSteps = sequence.activeSteps;
         track.tripletSteps = new Set();
         track.stepParams = sequence.stepParams;
         track.fillSteps = new Set();
         track.fillStepBackups = new Map();
-        track.stepLength = STEP_COUNT;
         render();
         paintPlayhead();
       });
@@ -1600,25 +1618,21 @@ export function createSequencer({
   }
 
   function applyGeneratedFill({ renderAfter = true } = {}) {
+    state.autoFillPatterns.clear();
     state.tracks.forEach((track) => {
       clearGeneratedFills(track);
       const fill = generatedFill(track.id, densityInput?.value, fillStartForTrack(track));
+      const activeSteps = new Set();
+      const stepParams = emptyStepParams();
       fill.activeSteps.forEach((step) => {
         if (step < track.stepLength) {
-          if (!track.fillStepBackups.has(step)) {
-            track.fillStepBackups.set(step, {
-              wasActive: track.activeSteps.has(step),
-              params: { ...track.stepParams[step] },
-            });
-          }
-          track.activeSteps.add(step);
-          track.fillSteps.add(step);
-          track.stepParams[step] = { ...track.stepParams[step], ...fill.stepParams[step] };
+          activeSteps.add(step);
+          stepParams[step] = { ...fill.stepParams[step] };
         }
       });
+      state.autoFillPatterns.set(track.id, { activeSteps, stepParams });
     });
     if (renderAfter) {
-      render();
       paintPlayhead();
     }
   }
@@ -1640,9 +1654,26 @@ export function createSequencer({
   }
 
   function clearAllGeneratedFills() {
+    state.autoFillPatterns.clear();
     state.tracks.forEach((track) => clearGeneratedFills(track));
     render();
     paintPlayhead();
+  }
+
+  function activeFillForTrack(track) {
+    return state.autoFillPatterns.get(track.id) || null;
+  }
+
+  function stepIsActive(track, step) {
+    return track.activeSteps.has(step) || Boolean(activeFillForTrack(track)?.activeSteps.has(step));
+  }
+
+  function paramsForStep(track, step) {
+    const fill = activeFillForTrack(track);
+    if (fill?.activeSteps.has(step)) {
+      return { ...track.stepParams[step], ...fill.stepParams[step] };
+    }
+    return track.stepParams[step];
   }
 
   function paintPlayhead(stepIndex = state.step) {
@@ -1669,10 +1700,13 @@ export function createSequencer({
     const currentStepMs = stepMs(Number(bpmInput.value || 120));
     const scheduleLead = Math.max(0, scheduledTime - audio.context.currentTime);
     const swingDelay = swingDelaySeconds(stepIndex, currentStepMs / 1000, swingSelect?.value);
+    if (stepIndex === 0) {
+      state.autoFillPatterns.clear();
+    }
     if (stepIndex === 48) {
       const autoFillEvery = autoFillSelect?.value === "off" ? 0 : Number(autoFillSelect?.value || 0);
       if (autoFillEvery && (loopCount + 1) % autoFillEvery === 0) {
-        applyGeneratedFill();
+        applyGeneratedFill({ renderAfter: false });
       }
     }
     if (shouldPlay()) {
@@ -1688,12 +1722,12 @@ export function createSequencer({
         if (!hasSolo && track.muted) return;
         const localStep = trackStep(stepIndex, track);
         const openHatCanPlay = openHat && (!hasSolo || openHat.solo) && !openHat.muted;
-        const openHatActive = openHatCanPlay && openHat.activeSteps.has(trackStep(stepIndex, openHat));
+        const openHatActive = openHatCanPlay && stepIsActive(openHat, trackStep(stepIndex, openHat));
         const closedHatCanPlay = closedHat && (!hasSolo || closedHat.solo) && !closedHat.muted;
         if (track.id === 4 && openHatActive) return;
-        if (track.activeSteps.has(localStep) && track.id === 4) {
+        if (stepIsActive(track, localStep) && track.id === 4) {
           chokeOpenHat(scheduleLead + swingDelay);
-          const params = track.stepParams[localStep];
+          const params = paramsForStep(track, localStep);
           const ratchet = normalizeRatchet(params.ratchet);
           const mode = normalizeRatchetMode(params.ratchetMode);
           const velocity = normalizeVelocity(params.velocity);
@@ -1705,8 +1739,8 @@ export function createSequencer({
               playbackRate: pitchRate(normalizePitch(params.pitch) + ratchetPitchOffset(hit, ratchet, mode)) * hatDrift,
             });
           }
-        } else if (track.activeSteps.has(localStep) && track.id === 5) {
-          const params = track.stepParams[localStep];
+        } else if (stepIsActive(track, localStep) && track.id === 5) {
+          const params = paramsForStep(track, localStep);
           const velocity = normalizeVelocity(params.velocity);
           const voice = triggerDrum(track.buffer, track.level * velocity, {
             ...envelopeOptions(track),
@@ -1717,8 +1751,8 @@ export function createSequencer({
             },
           });
           if (voice) state.openHatVoices.push(voice);
-        } else if (track.activeSteps.has(localStep) && track.id === 2) {
-          const params = track.stepParams[localStep];
+        } else if (stepIsActive(track, localStep) && track.id === 2) {
+          const params = paramsForStep(track, localStep);
           const roll = normalizeSnareRoll(params.snareRoll);
           const velocity = normalizeVelocity(params.velocity);
           if (roll > 1) {
@@ -1755,8 +1789,8 @@ export function createSequencer({
             const previousTwoStep = (localStep - 2 + track.stepLength) % track.stepLength;
             const nextStep = (localStep + 1) % track.stepLength;
             const nextTwoStep = (localStep + 2) % track.stepLength;
-            const fastRepeat = track.activeSteps.has(previousStep) || track.activeSteps.has(previousTwoStep);
-            const repeatContinues = track.activeSteps.has(nextStep) || track.activeSteps.has(nextTwoStep);
+            const fastRepeat = stepIsActive(track, previousStep) || stepIsActive(track, previousTwoStep);
+            const repeatContinues = stepIsActive(track, nextStep) || stepIsActive(track, nextTwoStep);
             const repeatHumanize = fastRepeat ? snareFastRepeatHumanize(currentStepMs / 1000, velocity, repeatContinues, state.snareRepeatFx) : null;
             triggerDrum(track.buffer, track.level * velocity * (repeatHumanize?.levelTrim || 1), {
               ...envelopeOptions(track),
@@ -1771,8 +1805,8 @@ export function createSequencer({
               timeHumanize: false,
             });
           }
-        } else if (track.activeSteps.has(localStep)) {
-          const params = track.stepParams[localStep];
+        } else if (stepIsActive(track, localStep)) {
+          const params = paramsForStep(track, localStep);
           const velocity = track.id === 1 || track.id === 3 ? normalizeVelocity(params.velocity) : 1;
           triggerDrum(track.buffer, track.level * velocity, {
             ...envelopeOptions(track),
