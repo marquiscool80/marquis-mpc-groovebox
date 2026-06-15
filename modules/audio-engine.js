@@ -1,5 +1,16 @@
 import { createDrumSynth } from "./drum-synth.js";
 
+function makeDriveCurve(amount = 0) {
+  const normalized = Math.max(0, Math.min(1, Number(amount || 0)));
+  const curve = new Float32Array(1024);
+  const drive = 1 + normalized * 18;
+  for (let index = 0; index < curve.length; index += 1) {
+    const x = (index / (curve.length - 1)) * 2 - 1;
+    curve[index] = Math.tanh(x * drive) / Math.tanh(drive);
+  }
+  return curve;
+}
+
 export function createAudioEngine() {
   const context = new AudioContext();
   const synth = createDrumSynth(context);
@@ -37,6 +48,9 @@ export function createAudioEngine() {
     const sampleOffset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.001), Number(options.sampleOffset || 0)));
     const maxDuration = Number(options.duration || 0);
     const filterFrequency = Number(options.filterFrequency || 0);
+    const insertFilterFrequency = Number(options.insertFilterFrequency || 0);
+    const insertDrive = Math.max(0, Math.min(1, Number(options.insertDrive || 0)));
+    const insertPunch = Math.max(0, Math.min(1, Number(options.insertPunch || 0)));
     let lastNode = source;
     if (filterFrequency > 0) {
       const filter = context.createBiquadFilter();
@@ -45,6 +59,31 @@ export function createAudioEngine() {
       filter.Q.value = Math.max(0.1, Math.min(4, Number(options.filterQ || 0.55)));
       source.connect(filter);
       lastNode = filter;
+    }
+    if (insertFilterFrequency > 0 && insertFilterFrequency < 19900) {
+      const insertFilter = context.createBiquadFilter();
+      insertFilter.type = "lowpass";
+      insertFilter.frequency.value = Math.max(120, Math.min(20000, insertFilterFrequency));
+      insertFilter.Q.value = 0.72;
+      lastNode.connect(insertFilter);
+      lastNode = insertFilter;
+    }
+    if (insertDrive > 0.001) {
+      const shaper = context.createWaveShaper();
+      shaper.curve = makeDriveCurve(insertDrive);
+      shaper.oversample = "2x";
+      lastNode.connect(shaper);
+      lastNode = shaper;
+    }
+    if (insertPunch > 0.001) {
+      const compressor = context.createDynamicsCompressor();
+      compressor.threshold.value = -26 + insertPunch * 10;
+      compressor.knee.value = 10 - insertPunch * 6;
+      compressor.ratio.value = 2 + insertPunch * 7;
+      compressor.attack.value = 0.002 + (1 - insertPunch) * 0.012;
+      compressor.release.value = 0.08 + (1 - insertPunch) * 0.16;
+      lastNode.connect(compressor);
+      lastNode = compressor;
     }
     lastNode.connect(gain);
     if (panner) {
@@ -190,6 +229,49 @@ export function createAudioEngine() {
     drumFilter.frequency.setTargetAtTime(frequency, now, 0.018);
   }
 
+  function triggerTransitionNoise({ duration = 2.6, level = 0.36 } = {}) {
+    if (context.state === "suspended") context.resume();
+    const length = Math.max(1, Math.floor(context.sampleRate * duration));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    let smoothed = 0;
+    for (let index = 0; index < length; index += 1) {
+      smoothed = smoothed * 0.68 + (Math.random() * 2 - 1) * 0.32;
+      data[index] = smoothed;
+    }
+
+    const now = context.currentTime;
+    const source = context.createBufferSource();
+    const highpass = context.createBiquadFilter();
+    const lowpass = context.createBiquadFilter();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    highpass.type = "highpass";
+    highpass.frequency.setValueAtTime(420, now);
+    highpass.frequency.exponentialRampToValueAtTime(1800, now + duration * 0.68);
+    lowpass.type = "lowpass";
+    lowpass.frequency.setValueAtTime(2600, now);
+    lowpass.frequency.exponentialRampToValueAtTime(12500, now + duration * 0.74);
+    lowpass.Q.setValueAtTime(0.9, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, level), now + duration * 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    source.connect(highpass).connect(lowpass).connect(gain).connect(drumFilter);
+    source.start(now);
+    source.stop(now + duration + 0.04);
+  }
+
+  function triggerTransitionSample(buffer, { level = 0.7 } = {}) {
+    if (!buffer) return null;
+    return trigger(buffer, Math.max(0, Math.min(1, Number(level || 0.7))), {
+      attack: 0.001,
+      hold: Math.max(0.01, Math.min(3, buffer.duration * 0.92)),
+      decay: Math.max(0.04, Math.min(1.2, buffer.duration * 0.35)),
+      humanize: false,
+      timeHumanize: false,
+    });
+  }
+
   return {
     bufferInfo,
     context,
@@ -199,6 +281,8 @@ export function createAudioEngine() {
     setDrumCutoff,
     serializeBuffer,
     trigger,
+    triggerTransitionNoise,
+    triggerTransitionSample,
     resume: () => context.resume(),
   };
 }

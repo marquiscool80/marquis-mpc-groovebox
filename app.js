@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=midi-note-probability1";
-import { createBassModule } from "./modules/bass-module.js?v=midi-note-probability1";
-import { createKitStorage } from "./modules/kit-storage.js?v=midi-note-probability1";
-import { createMixModule } from "./modules/mix-module.js?v=midi-note-probability1";
-import { createSequencer } from "./modules/sequencer.js?v=midi-note-probability1";
-import { createSynthModule } from "./modules/synth-module.js?v=midi-note-probability1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=fill-toggle1";
+import { createBassModule } from "./modules/bass-module.js?v=fill-toggle1";
+import { createKitStorage } from "./modules/kit-storage.js?v=fill-toggle1";
+import { createMixModule } from "./modules/mix-module.js?v=fill-toggle1";
+import { createSequencer } from "./modules/sequencer.js?v=fill-toggle1";
+import { createSynthModule } from "./modules/synth-module.js?v=fill-toggle1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -69,9 +69,15 @@ const sequencer = createSequencer({
   inspectorDecayInput: null,
   inspectorBalanceInput: document.querySelector("#drumBalanceInput"),
   inspectorBalanceValue: document.querySelector("#drumBalanceValue"),
+  inspectorInsertToneInput: document.querySelector("#drumInsertToneInput"),
+  inspectorInsertDriveInput: document.querySelector("#drumInsertDriveInput"),
+  inspectorInsertPunchInput: document.querySelector("#drumInsertPunchInput"),
   inspectorLevelInput: document.querySelector("#drumLevelInput"),
   inspectorLevelValue: document.querySelector("#drumLevelValue"),
   inspectorMeter: document.querySelector("#drumInspectorMeter"),
+  inspectorLfoAmountInput: document.querySelector("#drumLfoAmountInput"),
+  inspectorLfoTargetSelect: document.querySelector("#drumLfoTargetSelect"),
+  inspectorLfoRateSelect: document.querySelector("#drumLfoRateSelect"),
   globalSnapshotRoot: document.querySelector("#globalDrumSnapshots"),
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),
@@ -87,6 +93,7 @@ const sequencer = createSequencer({
     bassModule.reset();
     synthModule.stop();
   },
+  onTransitionState: (active) => setTransitionActive(active),
 });
 
 const kitStorage = createKitStorage();
@@ -114,12 +121,25 @@ const projectStatus = document.querySelector("#projectStatus");
 const muteResetButton = document.querySelector("#muteResetButton");
 const soloResetButton = document.querySelector("#soloResetButton");
 const uiModeButton = document.querySelector("#uiModeButton");
+const breakToggleButton = document.querySelector("#breakToggleButton");
+const transitionButton = document.querySelector("#transitionButton");
+const transitionSweepInput = document.querySelector("#transitionSweepInput");
+const transitionLevelInput = document.querySelector("#transitionLevelInput");
+const transitionSampleSlots = [...document.querySelectorAll(".transition-sample-drop")];
 const drumCutoffInput = document.querySelector("#drumCutoffInput");
 const drumCutoffValue = document.querySelector("#drumCutoffValue");
 const moduleNavButtons = [...document.querySelectorAll(".module-nav-button")];
 const appPages = [...document.querySelectorAll(".app-page")];
 let kitDirectoryHandle = null;
 let projectDirectoryHandle = null;
+const transitionSamples = Array.from({ length: 4 }, () => ({ buffer: null, name: "" }));
+let breakEnabled = true;
+const transitionSampleInputs = transitionSamples.map(() => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "audio/*";
+  return input;
+});
 
 const UI_MODE_STORAGE_KEY = "marquis-mpc-ui-mode";
 
@@ -156,6 +176,53 @@ function initModuleSafely(name, initFn) {
 function flashResetButton(button) {
   button?.classList.add("is-confirmed");
   window.setTimeout(() => button?.classList.remove("is-confirmed"), 260);
+}
+
+function setTransitionActive(active) {
+  transitionButton?.classList.toggle("is-active", Boolean(active));
+  transitionButton?.setAttribute("aria-pressed", String(Boolean(active)));
+}
+
+function setBreakEnabled(enabled) {
+  breakEnabled = Boolean(enabled);
+  breakToggleButton?.classList.toggle("is-active", breakEnabled);
+  breakToggleButton?.setAttribute("aria-pressed", String(breakEnabled));
+  if (breakToggleButton) breakToggleButton.textContent = breakEnabled ? "Fill On" : "Fill Off";
+}
+
+function transitionDuration() {
+  return Math.max(0.8, Math.min(6, Number(transitionSweepInput?.value || 2600) / 1000));
+}
+
+function transitionLevel() {
+  return Math.max(0, Math.min(1, Number(transitionLevelInput?.value || 42) / 100));
+}
+
+function updateTransitionSampleSlot(index) {
+  const button = transitionSampleSlots[index];
+  const sample = transitionSamples[index];
+  if (!button || !sample) return;
+  const label = button.querySelector("span");
+  const armed = Boolean(sample.buffer);
+  button.classList.toggle("has-sample", armed);
+  button.title = armed ? `${sample.name} - click to preview, Alt-click to clear` : `Load transition FX ${index + 1}`;
+  if (label) label.textContent = armed ? (sample.name.replace(/\.[^.]+$/, "").slice(0, 10) || `FX ${index + 1}`) : `FX ${index + 1}`;
+}
+
+async function loadTransitionSample(index, file) {
+  if (!file || !transitionSamples[index]) return;
+  transitionSamples[index].buffer = await audioEngine.decodeFile(file);
+  transitionSamples[index].name = file.name;
+  updateTransitionSampleSlot(index);
+  setKitStatus(`Transition FX ${index + 1} loaded: ${file.name}`);
+}
+
+function clearTransitionSample(index) {
+  if (!transitionSamples[index]) return;
+  transitionSamples[index] = { buffer: null, name: "" };
+  if (transitionSampleInputs[index]) transitionSampleInputs[index].value = "";
+  updateTransitionSampleSlot(index);
+  setKitStatus(`Transition FX ${index + 1} cleared.`);
 }
 
 function resetAllMutes() {
@@ -210,6 +277,57 @@ muteResetButton?.addEventListener("click", resetAllMutes);
 soloResetButton?.addEventListener("click", resetAllSolos);
 uiModeButton?.addEventListener("click", () => {
   setUiMode(document.body.dataset.uiMode === "hardware" ? "logic" : "hardware");
+});
+breakToggleButton?.addEventListener("click", () => {
+  setBreakEnabled(!breakEnabled);
+  setKitStatus(breakEnabled ? "Transition sequence fill enabled." : "Transition sequence fill disabled. FX sweep only.");
+});
+transitionButton?.addEventListener("click", () => {
+  const level = transitionLevel();
+  audioEngine.triggerTransitionNoise?.({ duration: transitionDuration(), level: level * 0.68 });
+  if (breakEnabled) sequencer.triggerTransition?.();
+  transitionButton.classList.add("is-triggered");
+  window.setTimeout(() => transitionButton.classList.remove("is-triggered"), 360);
+  setKitStatus(breakEnabled ? "Transition fill armed for the current loop." : "Transition FX sweep triggered.");
+});
+
+transitionSampleSlots.forEach((button, index) => {
+  const input = transitionSampleInputs[index];
+  input?.addEventListener("change", () => {
+    if (input.files?.[0]) loadTransitionSample(index, input.files[0]);
+  });
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (event.altKey) {
+      clearTransitionSample(index);
+      return;
+    }
+    const sample = transitionSamples[index];
+    if (sample?.buffer) {
+      audioEngine.triggerTransitionSample?.(sample.buffer, { level: transitionLevel() });
+      setKitStatus(`Preview transition FX ${index + 1}.`);
+      return;
+    }
+    input?.click();
+  });
+  ["dragenter", "dragover"].forEach((eventName) => {
+    button.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      button.classList.add("is-dragging");
+      event.dataTransfer.dropEffect = "copy";
+    });
+  });
+  ["dragleave", "drop"].forEach((eventName) => {
+    button.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      button.classList.remove("is-dragging");
+    });
+  });
+  button.addEventListener("drop", (event) => {
+    const file = event.dataTransfer?.files?.[0];
+    if (file) loadTransitionSample(index, file);
+  });
+  updateTransitionSampleSlot(index);
 });
 
 function setKitStatus(message) {

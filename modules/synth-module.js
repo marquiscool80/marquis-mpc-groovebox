@@ -547,7 +547,7 @@ function selectionSignature(notes, selectedIndices) {
   return [...selectedIndices]
     .map((index) => notes[index])
     .filter(Boolean)
-    .map((event) => `${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`)
+    .map((event) => `${event.note}:${event.start}:${event.duration}:${event.velocity}:${clamp(Number(event.probability ?? 100), 0, 100)}`)
     .join("|");
 }
 
@@ -1236,6 +1236,7 @@ export function createSynthModule({
     snapshots: readStoredSynthSnapshots(),
     activeSnapshotSlot: null,
     previousSnapshotSlot: null,
+    controllerLane: "velocity",
   };
 
   const connectButton = root.querySelector(".midi-connect");
@@ -1328,6 +1329,7 @@ export function createSynthModule({
   const pianoRoll = root.querySelector(".piano-roll");
   const ruler = root.querySelector(".midi-ruler");
   const velocityLane = root.querySelector(".velocity-lane");
+  const controllerLaneSelect = root.querySelector(".midi-controller-lane");
   const midiEditor = root.querySelector(".midi-editor");
   const gridArea = root.querySelector(".midi-grid-area");
   const keyboard = root.querySelector(".midi-keyboard");
@@ -2013,6 +2015,54 @@ export function createSynthModule({
     return Math.random() * 100 < noteProbability(event);
   }
 
+  function controllerLaneMode() {
+    const mode = controllerLaneSelect?.value || state.controllerLane || "velocity";
+    return ["velocity", "probability", "duration"].includes(mode) ? mode : "velocity";
+  }
+
+  function controllerLaneLabel(mode = controllerLaneMode()) {
+    if (mode === "probability") return "Probability";
+    if (mode === "duration") return "Length";
+    return "Velocity";
+  }
+
+  function controllerLaneValue(event, mode = controllerLaneMode()) {
+    if (mode === "probability") return noteProbability(event);
+    if (mode === "duration") {
+      return clamp(Math.round((event.duration / Math.max(0.0001, snapGrid())) * 100) / 100, 1, 16);
+    }
+    return clamp(Number(event.velocity || 100), 1, 127);
+  }
+
+  function controllerLaneNormalized(event, mode = controllerLaneMode()) {
+    if (mode === "probability") return noteProbability(event) / 100;
+    if (mode === "duration") {
+      const steps = controllerLaneValue(event, "duration");
+      return clamp((steps - 1) / 15, 0, 1);
+    }
+    return clamp(Number(event.velocity || 100) / 127, 0, 1);
+  }
+
+  function controllerLaneText(event, mode = controllerLaneMode()) {
+    if (mode === "probability") return `${Math.round(noteProbability(event))}%`;
+    if (mode === "duration") return `${controllerLaneValue(event, "duration")}x`;
+    return String(Math.round(controllerLaneValue(event, "velocity")));
+  }
+
+  function setControllerLaneValue(event, amount, mode = controllerLaneMode()) {
+    if (mode === "probability") {
+      event.probability = Math.round(clamp(amount * 100, 0, 100));
+      return;
+    }
+    if (mode === "duration") {
+      const steps = clamp(Math.round((1 + amount * 15) * 4) / 4, 1, 16);
+      event.duration = Math.max(snapGrid(), steps * snapGrid());
+      clampNoteToTimeline(event);
+      return;
+    }
+    event.velocity = Math.round(clamp(amount * 127, 1, 127));
+  }
+
   function clampNoteToTimeline(event) {
     const maxEnd = timelineLength();
     event.start = clamp(event.start, 0, Math.max(0, maxEnd - snapGrid()));
@@ -2325,8 +2375,13 @@ export function createSynthModule({
     const barPercent = (secondsPerBar(bpmInput?.value) / maxEnd) * 100;
     pianoRoll.style.setProperty("--snap-width", `${snapPercent}%`);
     pianoRoll.style.setProperty("--bar-width", `${barPercent}%`);
-    velocityLane?.style.setProperty("--snap-width", `${snapPercent}%`);
-    velocityLane?.style.setProperty("--bar-width", `${barPercent}%`);
+    if (velocityLane) {
+      const mode = controllerLaneMode();
+      velocityLane.style.setProperty("--snap-width", `${snapPercent}%`);
+      velocityLane.style.setProperty("--bar-width", `${barPercent}%`);
+      velocityLane.dataset.mode = mode;
+      velocityLane.dataset.label = controllerLaneLabel(mode);
+    }
     setInsertTime(state.insertTime, true);
 
     if (ruler) {
@@ -2449,26 +2504,22 @@ export function createSynthModule({
       pianoRoll.appendChild(block);
 
       if (velocityLane) {
-        const velocity = document.createElement("button");
-        const probability = noteProbability(event);
-        velocity.className = `velocity-bar${state.selectedIndices.has(index) ? " is-selected" : ""}${probability < 100 ? " is-probability-reduced" : ""}`;
-        velocity.type = "button";
-        velocity.style.left = `${left}%`;
-        velocity.style.height = `${Math.max(8, (event.velocity / 127) * 100)}%`;
-        velocity.dataset.probability = `${Math.round(probability)}%`;
-        velocity.title = "Drag changes velocity. Shift+drag changes probability.";
-        velocity.addEventListener("pointerdown", (pointerEvent) => {
+        const mode = controllerLaneMode();
+        const bar = document.createElement("button");
+        const normalized = controllerLaneNormalized(event, mode);
+        bar.className = `velocity-bar controller-bar controller-${mode}${state.selectedIndices.has(index) ? " is-selected" : ""}`;
+        bar.type = "button";
+        bar.style.left = `${left}%`;
+        bar.style.height = `${Math.max(10, normalized * 100)}%`;
+        bar.dataset.value = controllerLaneText(event, mode);
+        bar.title = `${controllerLaneLabel(mode)}: drag up/down to edit.`;
+        bar.addEventListener("pointerdown", (pointerEvent) => {
           pointerEvent.preventDefault();
           selectSingle(index);
-          const editProbability = pointerEvent.shiftKey;
           const rect = velocityLane.getBoundingClientRect();
           function move(moveEvent) {
             const amount = 1 - clamp((moveEvent.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
-            if (editProbability) {
-              event.probability = Math.round(clamp(amount * 100, 0, 100));
-            } else {
-              event.velocity = Math.round(clamp(amount * 127, 1, 127));
-            }
+            setControllerLaneValue(event, amount, mode);
             renderNotes();
             updateInspector();
           }
@@ -2480,7 +2531,7 @@ export function createSynthModule({
           window.addEventListener("pointerup", up);
           move(pointerEvent);
         });
-        velocityLane.appendChild(velocity);
+        velocityLane.appendChild(bar);
       }
     });
     updateInspector();
@@ -3866,6 +3917,11 @@ export function createSynthModule({
       updateZoom();
       renderNotes();
     }));
+    controllerLaneSelect?.addEventListener("change", () => {
+      state.controllerLane = controllerLaneMode();
+      renderNotes();
+      setStatus(`${controllerLaneLabel()} lane selected.`);
+    });
     [
       synthLevelInput,
       synthCompressorInput,

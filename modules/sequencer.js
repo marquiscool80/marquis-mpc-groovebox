@@ -79,6 +79,10 @@ function stepMs(bpm) {
   return 60000 / Math.max(40, Math.min(220, bpm)) / 4;
 }
 
+function secondsPerBar(bpm) {
+  return (60 / Math.max(40, Math.min(220, bpm))) * 4;
+}
+
 function swingDelaySeconds(step, stepSeconds, swingValue) {
   const swing = Math.max(50, Math.min(66, Number(swingValue || 50)));
   if (swing <= 50 || step % 2 === 0) return 0;
@@ -610,9 +614,15 @@ export function createSequencer({
   inspectorDecayInput,
   inspectorBalanceInput,
   inspectorBalanceValue,
+  inspectorInsertToneInput,
+  inspectorInsertDriveInput,
+  inspectorInsertPunchInput,
   inspectorLevelInput,
   inspectorLevelValue,
   inspectorMeter,
+  inspectorLfoAmountInput,
+  inspectorLfoTargetSelect,
+  inspectorLfoRateSelect,
   globalSnapshotRoot,
   stepPageButtons,
   rulerSteps,
@@ -622,6 +632,7 @@ export function createSequencer({
   onStep,
   onPlay,
   onStop,
+  onTransitionState,
 }) {
   const audio = audioEngine;
   const muteButton = document.querySelector(".drums-mute");
@@ -639,6 +650,8 @@ export function createSequencer({
       solo: false,
       quantize: "sixteenth",
       envelope: defaultEnvelope(track.id),
+      lfo: defaultTrackLfo(),
+      inserts: defaultTrackInserts(),
       stepLength: defaultStepLength(track.id),
       stepParams: emptyStepParams(),
       activeSteps: defaultPattern(track.id),
@@ -686,6 +699,78 @@ export function createSequencer({
     return state.tracks.find((track) => track.id === state.selectedTrackId) || state.tracks[0];
   }
 
+  function defaultTrackLfo() {
+    return { amount: 0, target: "off", rate: "quarter" };
+  }
+
+  function normalizeTrackLfo(lfo = {}) {
+    const targets = ["off", "level", "pitch", "pan", "start", "decay"];
+    const rates = ["bar", "half", "quarter", "eighth", "sixteenth"];
+    return {
+      amount: Math.max(0, Math.min(100, Number(lfo.amount || 0))),
+      target: targets.includes(lfo.target) ? lfo.target : "off",
+      rate: rates.includes(lfo.rate) ? lfo.rate : "quarter",
+    };
+  }
+
+  function defaultTrackInserts() {
+    return { tone: 100, drive: 0, punch: 0 };
+  }
+
+  function normalizeTrackInserts(inserts = {}) {
+    return {
+      tone: Math.max(0, Math.min(100, Number(inserts.tone ?? 100))),
+      drive: Math.max(0, Math.min(100, Number(inserts.drive || 0))),
+      punch: Math.max(0, Math.min(100, Number(inserts.punch || 0))),
+    };
+  }
+
+  function trackInsertOptions(track) {
+    const inserts = normalizeTrackInserts(track.inserts);
+    const tone = inserts.tone / 100;
+    return {
+      insertFilterFrequency: 180 * (20000 / 180) ** tone,
+      insertDrive: inserts.drive / 100,
+      insertPunch: inserts.punch / 100,
+    };
+  }
+
+  function lfoRateHz(rate) {
+    const barSeconds = secondsPerBar(Number(bpmInput.value || 120));
+    const divisors = {
+      bar: 1,
+      half: 2,
+      quarter: 4,
+      eighth: 8,
+      sixteenth: 16,
+    };
+    return Math.max(0.01, (divisors[rate] || 4) / barSeconds);
+  }
+
+  function trackLfoValue(track, scheduledTime = audio.context.currentTime) {
+    const lfo = normalizeTrackLfo(track.lfo);
+    if (lfo.target === "off" || lfo.amount <= 0) return 0;
+    const phase = scheduledTime * lfoRateHz(lfo.rate) * Math.PI * 2;
+    return Math.sin(phase) * (lfo.amount / 100);
+  }
+
+  function applyTrackLfo(track, level, options = {}) {
+    const lfo = normalizeTrackLfo(track.lfo);
+    const triggerTime = audio.context.currentTime + Math.max(0, Number(options.delay || 0));
+    const value = trackLfoValue(track, triggerTime);
+    const nextOptions = { ...options };
+    let nextLevel = level;
+    if (lfo.target === "level") nextLevel *= Math.max(0.08, 1 + value * 0.72);
+    if (lfo.target === "pitch") nextOptions.playbackRate = Number(nextOptions.playbackRate || 1) * 2 ** ((value * 7) / 12);
+    if (lfo.target === "pan") nextOptions.pan = Math.max(-1, Math.min(1, Number(nextOptions.pan || 0) + value * 0.85));
+    if (lfo.target === "start" && track.buffer) {
+      const offset = Math.max(0, value) * track.buffer.duration * 0.12;
+      nextOptions.sampleOffset = Math.max(0, Math.min(track.buffer.duration - 0.001, Number(nextOptions.sampleOffset || 0) + offset));
+    }
+    if (lfo.target === "decay") nextOptions.decay = Math.max(0.004, Number(nextOptions.decay || 0.04) * Math.max(0.18, 1 + value * 1.15));
+    return { level: nextLevel, options: nextOptions };
+  }
+
   function envelopeOptions(track, overrides = {}) {
     const envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), ...overrides };
     const start = Math.max(0, Math.min(99.8, Number(envelope.start || 0))) / 100;
@@ -701,7 +786,9 @@ export function createSequencer({
       holdCurve,
       decay: 0.004 + decay * AHD_DECAY_MAX,
       pan: Math.max(-1, Math.min(1, Number(track.balance || 0) / 100)),
+      ...trackInsertOptions(track),
       meterTrack: track,
+      lfoTrack: track,
     };
   }
 
@@ -866,9 +953,20 @@ export function createSequencer({
       const balance = Math.round(Number(track.balance || 0));
       inspectorBalanceValue.textContent = balance === 0 ? "C" : balance < 0 ? `L ${Math.abs(balance)}` : `R ${balance}`;
     }
+    const inserts = normalizeTrackInserts(track.inserts);
+    if (inspectorInsertToneInput) inspectorInsertToneInput.value = String(Math.round(inserts.tone));
+    if (inspectorInsertDriveInput) inspectorInsertDriveInput.value = String(Math.round(inserts.drive));
+    if (inspectorInsertPunchInput) inspectorInsertPunchInput.value = String(Math.round(inserts.punch));
     const level = Math.max(0, Math.min(100, Math.round(Number(track.level || 0) * 100)));
     if (inspectorLevelInput) inspectorLevelInput.value = String(level);
     if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${level}`;
+    const lfo = normalizeTrackLfo(track.lfo);
+    if (inspectorLfoAmountInput) {
+      inspectorLfoAmountInput.value = String(Math.round(lfo.amount));
+      inspectorLfoAmountInput.style.setProperty("--knob-level", `${Math.round(lfo.amount * 0.75)}%`);
+    }
+    if (inspectorLfoTargetSelect) inspectorLfoTargetSelect.value = lfo.target;
+    if (inspectorLfoRateSelect) inspectorLfoRateSelect.value = lfo.rate;
     updateInspectorMeter((track.meterLevel || 0) * 100);
     drawInspectorWaveform(track);
   }
@@ -984,6 +1082,58 @@ export function createSequencer({
     }));
   }
 
+  function cloneStepParam(params = {}) {
+    return {
+      ratchet: normalizeRatchet(params.ratchet),
+      ratchetMode: normalizeRatchetMode(params.ratchetMode),
+      pitch: normalizePitch(params.pitch),
+      flam: normalizeFlam(params.flam),
+      velocity: normalizeVelocity(params.velocity),
+      snareRoll: normalizeSnareRoll(params.snareRoll),
+    };
+  }
+
+  function duplicateTrackPatternForward(track) {
+    const currentLength = Math.max(1, Math.min(STEP_COUNT, Number(track.stepLength || STEP_COUNT)));
+    const sourceStart = currentLength >= STEP_COUNT ? visibleStart() : 0;
+    const span = currentLength >= STEP_COUNT ? VISIBLE_STEPS : currentLength;
+    const destinationStart = sourceStart + span;
+    if (destinationStart >= STEP_COUNT) return false;
+    const nextLength = Math.max(currentLength, Math.min(STEP_COUNT, destinationStart + span));
+
+    for (let offset = 0; offset < span && destinationStart + offset < STEP_COUNT; offset += 1) {
+      const sourceStep = sourceStart + offset;
+      const destinationStep = destinationStart + offset;
+      if (track.activeSteps.has(sourceStep)) {
+        track.activeSteps.add(destinationStep);
+      } else {
+        track.activeSteps.delete(destinationStep);
+      }
+      track.stepParams[destinationStep] = cloneStepParam(track.stepParams[sourceStep]);
+    }
+
+    const sourceTripletStart = Math.floor(sourceStart / NORMAL_STEPS_PER_BEAT) * TRIPLETS_PER_BEAT;
+    const tripletSpan = Math.ceil(span / NORMAL_STEPS_PER_BEAT) * TRIPLETS_PER_BEAT;
+    const destinationTripletStart = sourceTripletStart + tripletSpan;
+    const maxTripletLength = Math.ceil(STEP_COUNT / NORMAL_STEPS_PER_BEAT) * TRIPLETS_PER_BEAT;
+    for (let offset = 0; offset < tripletSpan; offset += 1) {
+      const sourceTriplet = sourceTripletStart + offset;
+      const destinationTriplet = destinationTripletStart + offset;
+      if (destinationTriplet >= maxTripletLength) break;
+      if (track.tripletSteps.has(sourceTriplet)) {
+        track.tripletSteps.add(destinationTriplet);
+      } else {
+        track.tripletSteps.delete(destinationTriplet);
+      }
+    }
+
+    track.stepLength = nextLength;
+    track.fillSteps.clear();
+    track.fillStepBackups.clear();
+    state.autoFillPatterns.delete(track.id);
+    return true;
+  }
+
   function createGlobalDrumSnapshot() {
     return {
       savedAt: new Date().toISOString(),
@@ -995,6 +1145,8 @@ export function createSequencer({
         solo: track.solo,
         quantize: track.quantize,
         envelope: { ...defaultEnvelope(track.id), ...(track.envelope || {}) },
+        lfo: normalizeTrackLfo(track.lfo),
+        inserts: normalizeTrackInserts(track.inserts),
         stepLength: track.stepLength,
         activeSteps: [...track.activeSteps],
         tripletSteps: [...track.tripletSteps],
@@ -1015,6 +1167,8 @@ export function createSequencer({
       track.solo = Boolean(savedTrack.solo);
       track.quantize = savedTrack.quantize || "sixteenth";
       track.envelope = { ...defaultEnvelope(track.id), ...(savedTrack.envelope || {}) };
+      track.lfo = normalizeTrackLfo(savedTrack.lfo);
+      track.inserts = normalizeTrackInserts(savedTrack.inserts);
       track.stepLength = Number(savedTrack.stepLength || STEP_COUNT);
       track.activeSteps = new Set(savedTrack.activeSteps || []);
       track.tripletSteps = new Set(savedTrack.tripletSteps || []);
@@ -1242,8 +1396,8 @@ export function createSequencer({
         snapshotButton.type = "button";
         snapshotButton.textContent = String(slotIndex + 1);
         snapshotButton.title = track.patternSnapshots[slotIndex]
-          ? `Load ${track.name} snapshot ${slotIndex + 1}. Shift-click overwrites.`
-          : `Save ${track.name} snapshot ${slotIndex + 1}`;
+          ? `Load ${track.name} snapshot ${slotIndex + 1}. Shift overwrites. Double-click duplicates pattern. Alt clears.`
+          : `Save ${track.name} snapshot ${slotIndex + 1}. Double-click duplicates pattern.`;
         snapshotButton.addEventListener("click", (event) => {
           if (event.altKey) {
             track.patternSnapshots[slotIndex] = null;
@@ -1261,7 +1415,7 @@ export function createSequencer({
             track.activeSnapshotSlot = slotIndex;
             writeStoredTrackSnapshots(state.tracks);
             render();
-            snapshotButton.title = `Load ${track.name} snapshot ${slotIndex + 1}. Shift-click overwrites.`;
+            snapshotButton.title = `Load ${track.name} snapshot ${slotIndex + 1}. Shift overwrites. Double-click duplicates pattern. Alt clears.`;
             return;
           }
           loadTrackSnapshot(track, track.patternSnapshots[slotIndex]);
@@ -1269,6 +1423,13 @@ export function createSequencer({
           track.activeSnapshotSlot = slotIndex;
           render();
           paintPlayhead();
+        });
+        snapshotButton.addEventListener("dblclick", (event) => {
+          event.preventDefault();
+          if (duplicateTrackPatternForward(track)) {
+            render();
+            paintPlayhead();
+          }
         });
         snapshotSlots.appendChild(snapshotButton);
       }
@@ -1647,6 +1808,7 @@ export function createSequencer({
     if (renderAfter) {
       paintPlayhead();
     }
+    onTransitionState?.(true);
   }
 
   function clearGeneratedFills(track) {
@@ -1670,6 +1832,14 @@ export function createSequencer({
     state.tracks.forEach((track) => clearGeneratedFills(track));
     render();
     paintPlayhead();
+    onTransitionState?.(false);
+  }
+
+  function triggerTransition() {
+    applyGeneratedFill({ renderAfter: true });
+    if (!state.playing) {
+      paintPlayhead();
+    }
   }
 
   function activeFillForTrack(track) {
@@ -1714,6 +1884,7 @@ export function createSequencer({
     const swingDelay = swingDelaySeconds(stepIndex, currentStepMs / 1000, swingSelect?.value);
     if (stepIndex === 0) {
       state.autoFillPatterns.clear();
+      onTransitionState?.(false);
     }
     if (stepIndex === 48) {
       const autoFillEvery = autoFillSelect?.value === "off" ? 0 : Number(autoFillSelect?.value || 0);
@@ -1899,10 +2070,11 @@ export function createSequencer({
 
   function triggerDrum(buffer, level, options = {}) {
     const onended = options.onended;
-    const { meterTrack, ...audioOptions } = options;
+    const { meterTrack, lfoTrack, ...audioOptions } = options;
+    const modulated = lfoTrack ? applyTrackLfo(lfoTrack, level, audioOptions) : { level, options: audioOptions };
     let voice = null;
-    voice = audio.trigger(buffer, level, {
-      ...audioOptions,
+    voice = audio.trigger(buffer, modulated.level, {
+      ...modulated.options,
       onended: () => {
         state.activeVoices = state.activeVoices.filter((item) => item !== voice);
         onended?.();
@@ -1910,7 +2082,7 @@ export function createSequencer({
     });
     if (voice) {
       state.activeVoices.push(voice);
-      pushTrackMeter(meterTrack, level);
+      pushTrackMeter(meterTrack, modulated.level);
     }
     return voice;
   }
@@ -1980,6 +2152,8 @@ export function createSequencer({
     state.uiTimers = [];
     state.step = 0;
     state.loopCount = 0;
+    state.autoFillPatterns.clear();
+    onTransitionState?.(false);
     silence();
     clearTrackMeters();
     playButton.textContent = "Play";
@@ -2132,6 +2306,39 @@ export function createSequencer({
     });
     inspectorLevelInput?.addEventListener("input", () => {
       updateSelectedTrackLevel(inspectorLevelInput.value);
+    });
+    [
+      ["tone", inspectorInsertToneInput],
+      ["drive", inspectorInsertDriveInput],
+      ["punch", inspectorInsertPunchInput],
+    ].forEach(([key, control]) => {
+      control?.addEventListener("input", () => {
+        const track = selectedTrack();
+        if (!track) return;
+        track.inserts = {
+          ...defaultTrackInserts(),
+          ...(track.inserts || {}),
+          [key]: Math.max(0, Math.min(100, Number(control.value || 0))),
+        };
+      });
+    });
+    inspectorLfoAmountInput?.addEventListener("input", () => {
+      const track = selectedTrack();
+      if (!track) return;
+      track.lfo = { ...defaultTrackLfo(), ...(track.lfo || {}), amount: Math.max(0, Math.min(100, Number(inspectorLfoAmountInput.value || 0))) };
+      inspectorLfoAmountInput.style.setProperty("--knob-level", `${Math.round(Number(inspectorLfoAmountInput.value || 0) * 0.75)}%`);
+    });
+    inspectorLfoTargetSelect?.addEventListener("change", () => {
+      const track = selectedTrack();
+      if (!track) return;
+      track.lfo = { ...defaultTrackLfo(), ...(track.lfo || {}), target: inspectorLfoTargetSelect.value || "off" };
+      updateInspector();
+    });
+    inspectorLfoRateSelect?.addEventListener("change", () => {
+      const track = selectedTrack();
+      if (!track) return;
+      track.lfo = { ...defaultTrackLfo(), ...(track.lfo || {}), rate: inspectorLfoRateSelect.value || "quarter" };
+      updateInspector();
     });
     [
       ["log", inspectorDecayLogButton],
@@ -2341,5 +2548,5 @@ export function createSequencer({
     paintPlayhead();
   }
 
-  return { getKit, getPatternExport, init, loadKit, play, resetMute, resetSolo, silence, stop };
+  return { getKit, getPatternExport, init, loadKit, play, resetMute, resetSolo, silence, stop, triggerTransition };
 }

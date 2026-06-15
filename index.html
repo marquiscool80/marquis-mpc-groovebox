@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=midi-note-probability1">
+    <link rel="stylesheet" href="style.css?v=fill-toggle1">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -14,6 +14,10 @@
         <div>
           <p class="eyebrow">64 Step Drum Sequencer</p>
           <h1>MC-SQ01 Prototype</h1>
+          <div class="title-transport-actions">
+            <button id="muteResetButton" class="transport-button reset mute-reset" type="button">Mute Clear</button>
+            <button id="soloResetButton" class="transport-button reset solo-reset" type="button">Solo Clear</button>
+          </div>
           <a class="home-link" href="../../">Back to Marquis Cool</a>
         </div>
         <div class="transport-stack">
@@ -21,6 +25,7 @@
             <button id="uiModeButton" class="transport-button ui-mode-toggle" type="button" aria-pressed="false">Logic UI</button>
           </div>
           <section class="transport" aria-label="Transport">
+            <button id="playButton" class="transport-button play main-play-button" type="button" aria-pressed="false">Play</button>
             <label class="bpm-control">
               <span>BPM</span>
               <input id="bpmInput" type="number" min="40" max="220" value="120">
@@ -44,9 +49,24 @@
                 <option value="4">Every 4</option>
               </select>
             </label>
-            <button id="playButton" class="transport-button play" type="button" aria-pressed="false">Play</button>
-            <button id="muteResetButton" class="transport-button reset mute-reset" type="button">Mute Clear</button>
-            <button id="soloResetButton" class="transport-button reset solo-reset" type="button">Solo Clear</button>
+            <div class="transition-break-stack">
+              <button id="breakToggleButton" class="transport-button break-toggle is-active" type="button" aria-pressed="true">Fill On</button>
+              <button id="transitionButton" class="transport-button transition-trigger" type="button" aria-pressed="false">Transition</button>
+            </div>
+            <label class="transition-control">
+              <span>Sweep</span>
+              <input id="transitionSweepInput" type="range" min="800" max="6000" step="100" value="2600">
+            </label>
+            <label class="transition-control">
+              <span>FX Level</span>
+              <input id="transitionLevelInput" type="range" min="0" max="100" value="42">
+            </label>
+            <div id="transitionSampleSlots" class="transition-sample-slots" aria-label="Transition sample slots">
+              <button class="transition-sample-drop" type="button" data-slot="0"><span>FX 1</span></button>
+              <button class="transition-sample-drop" type="button" data-slot="1"><span>FX 2</span></button>
+              <button class="transition-sample-drop" type="button" data-slot="2"><span>FX 3</span></button>
+              <button class="transition-sample-drop" type="button" data-slot="3"><span>FX 4</span></button>
+            </div>
           </section>
         </div>
       </header>
@@ -178,8 +198,42 @@
                     <span>R</span>
                   </span>
                 </label>
+                <div class="drum-insert-rack" aria-label="Selected drum track insert effects">
+                  <span class="tool-label">Insert FX</span>
+                  <label>
+                    <span>Tone</span>
+                    <input id="drumInsertToneInput" type="range" min="0" max="100" value="100">
+                  </label>
+                  <label>
+                    <span>Drive</span>
+                    <input id="drumInsertDriveInput" type="range" min="0" max="100" value="0">
+                  </label>
+                  <label>
+                    <span>Punch</span>
+                    <input id="drumInsertPunchInput" type="range" min="0" max="100" value="0">
+                  </label>
+                </div>
               </div>
               <button id="drumInspectorPlay" class="drum-inspector-play" type="button" aria-label="Play selected drum sample">▶</button>
+              <div class="drum-lfo-matrix" aria-label="Selected drum track LFO matrix">
+                <span class="tool-label">LFO</span>
+                <input id="drumLfoAmountInput" class="drum-lfo-knob" type="range" min="0" max="100" value="0" aria-label="Track LFO amount">
+                <select id="drumLfoTargetSelect" aria-label="Track LFO target">
+                  <option value="off" selected>Off</option>
+                  <option value="level">Level</option>
+                  <option value="pitch">Pitch</option>
+                  <option value="pan">Pan</option>
+                  <option value="start">Start</option>
+                  <option value="decay">Decay</option>
+                </select>
+                <select id="drumLfoRateSelect" aria-label="Track LFO rate">
+                  <option value="bar">1/1</option>
+                  <option value="half">1/2</option>
+                  <option value="quarter" selected>1/4</option>
+                  <option value="eighth">1/8</option>
+                  <option value="sixteenth">1/16</option>
+                </select>
+              </div>
               <canvas id="drumInspectorWaveform" class="drum-waveform" width="660" height="144" aria-label="Selected sample waveform and envelope editor"></canvas>
               <label class="drum-level-strip" aria-label="Selected drum track volume">
                 <span class="tool-label">Level</span>
@@ -412,6 +466,14 @@
               <span>P <strong class="midi-selected-probability">--</strong></span>
               <span>L <strong class="midi-selected-length">--</strong></span>
             </div>
+            <label class="midi-controller-select">
+              <span>Lane</span>
+              <select class="midi-controller-lane">
+                <option value="velocity" selected>Velocity</option>
+                <option value="probability">Probability</option>
+                <option value="duration">Length</option>
+              </select>
+            </label>
             <label>
               <span>Bars</span>
               <input class="midi-bars" type="number" min="1" max="16" value="8">
@@ -636,7 +698,7 @@
             <div class="midi-grid-area">
               <div class="midi-ruler" aria-hidden="true"></div>
               <div class="piano-roll" aria-label="Recorded MIDI notes"></div>
-              <div class="velocity-lane" aria-label="MIDI velocity lane"></div>
+              <div class="velocity-lane" aria-label="MIDI controller lane"></div>
             </div>
           </div>
           <div class="midi-status">MIDI not connected.</div>
@@ -712,6 +774,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=midi-note-probability1"></script>
+    <script type="module" src="app.js?v=fill-toggle1"></script>
   </body>
 </html>
