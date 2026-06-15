@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=long-808-hold1">
+    <link rel="stylesheet" href="style.css?v=synthgen-leaps1">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -169,9 +169,34 @@
                 <span class="tool-label">Track</span>
                 <strong id="drumInspectorName">Kick</strong>
                 <small id="drumInspectorSample">No sample</small>
+                <label class="drum-balance-control">
+                  <span class="tool-label">Balance</span>
+                  <span class="balance-center-mark">C</span>
+                  <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
+                  <span class="balance-edge-row" aria-hidden="true">
+                    <span>L</span>
+                    <span>R</span>
+                  </span>
+                </label>
               </div>
               <button id="drumInspectorPlay" class="drum-inspector-play" type="button" aria-label="Play selected drum sample">▶</button>
               <canvas id="drumInspectorWaveform" class="drum-waveform" width="660" height="144" aria-label="Selected sample waveform and envelope editor"></canvas>
+              <label class="drum-level-strip" aria-label="Selected drum track volume">
+                <span class="tool-label">Level</span>
+                <span id="drumInspectorMeter" class="vu-meter" aria-hidden="true">
+                  <span class="vu-scale">
+                    <span>-30</span><span>-20</span><span>-10</span><span>0</span>
+                  </span>
+                  <span class="vu-ticks" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span><span></span>
+                  </span>
+                  <span class="vu-arc"></span>
+                  <span class="vu-needle"></span>
+                  <span class="vu-pivot"></span>
+                </span>
+                <input id="drumLevelInput" type="range" min="0" max="100" value="80" orient="vertical">
+                <output id="drumLevelValue">80</output>
+              </label>
               <div class="drum-envelope-readout">
                 <span class="tool-label">Envelope</span>
                 <strong id="drumEnvelopeReadout">Drag yellow points</strong>
@@ -180,11 +205,6 @@
                   <button id="drumDecayLinButton" type="button">Lin</button>
                 </div>
               </div>
-              <label class="drum-balance-control">
-                <span class="tool-label">Balance</span>
-                <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
-                <output id="drumBalanceValue">C</output>
-              </label>
             </div>
           </div>
           <div class="page-switch" aria-label="Step page">
@@ -663,6 +683,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=long-808-hold1"></script>
+    <script type="module" src="app.js?v=synthgen-leaps1"></script>
   </body>
 </html>

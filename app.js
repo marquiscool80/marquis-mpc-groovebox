@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=long-808-hold1";
-import { createBassModule } from "./modules/bass-module.js?v=long-808-hold1";
-import { createKitStorage } from "./modules/kit-storage.js?v=long-808-hold1";
-import { createMixModule } from "./modules/mix-module.js?v=long-808-hold1";
-import { createSequencer } from "./modules/sequencer.js?v=long-808-hold1";
-import { createSynthModule } from "./modules/synth-module.js?v=long-808-hold1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=synthgen-leaps1";
+import { createBassModule } from "./modules/bass-module.js?v=synthgen-leaps1";
+import { createKitStorage } from "./modules/kit-storage.js?v=synthgen-leaps1";
+import { createMixModule } from "./modules/mix-module.js?v=synthgen-leaps1";
+import { createSequencer } from "./modules/sequencer.js?v=synthgen-leaps1";
+import { createSynthModule } from "./modules/synth-module.js?v=synthgen-leaps1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -67,6 +67,9 @@ const sequencer = createSequencer({
   inspectorDecayInput: null,
   inspectorBalanceInput: document.querySelector("#drumBalanceInput"),
   inspectorBalanceValue: document.querySelector("#drumBalanceValue"),
+  inspectorLevelInput: document.querySelector("#drumLevelInput"),
+  inspectorLevelValue: document.querySelector("#drumLevelValue"),
+  inspectorMeter: document.querySelector("#drumInspectorMeter"),
   globalSnapshotRoot: document.querySelector("#globalDrumSnapshots"),
   stepPageButtons: [...document.querySelectorAll(".page-button")],
   rulerSteps: document.querySelector(".ruler-steps"),

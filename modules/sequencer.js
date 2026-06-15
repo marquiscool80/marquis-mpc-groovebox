@@ -590,6 +590,9 @@ export function createSequencer({
   inspectorDecayInput,
   inspectorBalanceInput,
   inspectorBalanceValue,
+  inspectorLevelInput,
+  inspectorLevelValue,
+  inspectorMeter,
   globalSnapshotRoot,
   stepPageButtons,
   rulerSteps,
@@ -640,6 +643,7 @@ export function createSequencer({
     activeVoices: [],
     openHatVoices: [],
     uiTimers: [],
+    meterAnimation: null,
     playing: false,
     eraseStepsHeld: false,
   };
@@ -674,6 +678,7 @@ export function createSequencer({
       hold: hold * AHD_HOLD_MAX,
       decay: 0.004 + decay * AHD_DECAY_MAX,
       pan: Math.max(-1, Math.min(1, Number(track.balance || 0) / 100)),
+      meterTrack: track,
     };
   }
 
@@ -825,11 +830,34 @@ export function createSequencer({
       inspectorDecayLinButton?.classList.toggle("is-active", envelope.decayCurve === "lin");
     }
     if (inspectorBalanceInput) inspectorBalanceInput.value = String(Math.round(Number(track.balance || 0)));
+    if (inspectorBalanceInput) inspectorBalanceInput.style.setProperty("--balance-angle", `${Math.round(Number(track.balance || 0)) * 1.35}deg`);
     if (inspectorBalanceValue) {
       const balance = Math.round(Number(track.balance || 0));
       inspectorBalanceValue.textContent = balance === 0 ? "C" : balance < 0 ? `L ${Math.abs(balance)}` : `R ${balance}`;
     }
+    const level = Math.max(0, Math.min(100, Math.round(Number(track.level || 0) * 100)));
+    if (inspectorLevelInput) inspectorLevelInput.value = String(level);
+    if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${level}`;
+    updateInspectorMeter((track.meterLevel || 0) * 100);
     drawInspectorWaveform(track);
+  }
+
+  function updateInspectorMeter(level) {
+    if (!inspectorMeter) return;
+    const normalized = Math.max(0, Math.min(100, Number(level || 0))) / 100;
+    const db = normalized <= 0.0001 ? -30 : Math.max(-30, Math.min(0, 20 * Math.log10(normalized)));
+    const angle = -42 + ((db + 30) / 30) * 84;
+    inspectorMeter.style.setProperty("--needle-angle", `${angle.toFixed(1)}deg`);
+  }
+
+  function updateSelectedTrackLevel(value) {
+    const track = selectedTrack();
+    if (!track) return;
+    const level = Math.max(0, Math.min(100, Number(value || 0)));
+    track.level = level / 100;
+    if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${Math.round(level)}`;
+    const rowSlider = trackList?.querySelector(`.track-row[data-track="${track.id}"] .level-slider`);
+    if (rowSlider) rowSlider.value = String(Math.round(level));
   }
 
   function selectTrack(trackId, { renderRows = true } = {}) {
@@ -1300,6 +1328,7 @@ export function createSequencer({
       });
       row.querySelector(".level-slider").addEventListener("input", (event) => {
         track.level = Number(event.target.value) / 100;
+        if (state.selectedTrackId === track.id) updateInspector();
       });
       row.querySelector(".length-input").addEventListener("change", (event) => {
         track.stepLength = Math.max(1, Math.min(STEP_COUNT, Math.round(Number(event.target.value || STEP_COUNT))));
@@ -1824,16 +1853,59 @@ export function createSequencer({
 
   function triggerDrum(buffer, level, options = {}) {
     const onended = options.onended;
+    const { meterTrack, ...audioOptions } = options;
     let voice = null;
     voice = audio.trigger(buffer, level, {
-      ...options,
+      ...audioOptions,
       onended: () => {
         state.activeVoices = state.activeVoices.filter((item) => item !== voice);
         onended?.();
       },
     });
-    if (voice) state.activeVoices.push(voice);
+    if (voice) {
+      state.activeVoices.push(voice);
+      pushTrackMeter(meterTrack, level);
+    }
     return voice;
+  }
+
+  function pushTrackMeter(track, level) {
+    if (!track) return;
+    const normalized = Math.max(0, Math.min(1, Number(level || 0)));
+    track.meterLevel = Math.max(Number(track.meterLevel || 0), normalized);
+    if (selectedTrack()?.id === track.id) updateInspectorMeter(track.meterLevel * 100);
+    startMeterDecay();
+  }
+
+  function startMeterDecay() {
+    if (state.meterAnimation) return;
+    let previousTime = performance.now();
+    const tick = (time) => {
+      const deltaSeconds = Math.max(0.001, (time - previousTime) / 1000);
+      previousTime = time;
+      let hasSignal = false;
+      state.tracks.forEach((track) => {
+        const current = Number(track.meterLevel || 0);
+        const next = Math.max(0, current - deltaSeconds * 1.8);
+        track.meterLevel = next;
+        if (next > 0.002) hasSignal = true;
+      });
+      const selected = selectedTrack();
+      if (selected) updateInspectorMeter((selected.meterLevel || 0) * 100);
+      if (hasSignal) {
+        state.meterAnimation = window.requestAnimationFrame(tick);
+      } else {
+        state.meterAnimation = null;
+      }
+    };
+    state.meterAnimation = window.requestAnimationFrame(tick);
+  }
+
+  function clearTrackMeters() {
+    state.tracks.forEach((track) => {
+      track.meterLevel = 0;
+    });
+    updateInspectorMeter(0);
   }
 
   function updatePerformanceButtons() {
@@ -1863,6 +1935,7 @@ export function createSequencer({
     state.step = 0;
     state.loopCount = 0;
     silence();
+    clearTrackMeters();
     playButton.textContent = "Play";
     playButton.classList.remove("is-playing");
     playButton.setAttribute("aria-pressed", "false");
@@ -1983,7 +2056,36 @@ export function createSequencer({
       const track = selectedTrack();
       if (!track) return;
       track.balance = Math.max(-100, Math.min(100, Number(inspectorBalanceInput.value || 0)));
+      inspectorBalanceInput.style.setProperty("--balance-angle", `${track.balance * 1.35}deg`);
       updateInspector();
+    });
+    inspectorBalanceInput?.addEventListener("pointerdown", (event) => {
+      const track = selectedTrack();
+      if (!track) return;
+      event.preventDefault();
+      const startY = event.clientY;
+      const startValue = Number(track.balance || 0);
+      inspectorBalanceInput.setPointerCapture?.(event.pointerId);
+      const move = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
+        const next = Math.max(-100, Math.min(100, startValue + (startY - moveEvent.clientY) * 1.4));
+        track.balance = next;
+        inspectorBalanceInput.value = String(Math.round(next));
+        inspectorBalanceInput.style.setProperty("--balance-angle", `${next * 1.35}deg`);
+        updateInspector();
+      };
+      const up = (upEvent) => {
+        if (upEvent.pointerId !== event.pointerId) return;
+        inspectorBalanceInput.removeEventListener("pointermove", move);
+        inspectorBalanceInput.removeEventListener("pointerup", up);
+        inspectorBalanceInput.removeEventListener("pointercancel", up);
+      };
+      inspectorBalanceInput.addEventListener("pointermove", move);
+      inspectorBalanceInput.addEventListener("pointerup", up);
+      inspectorBalanceInput.addEventListener("pointercancel", up);
+    });
+    inspectorLevelInput?.addEventListener("input", () => {
+      updateSelectedTrackLevel(inspectorLevelInput.value);
     });
     [
       ["log", inspectorDecayLogButton],

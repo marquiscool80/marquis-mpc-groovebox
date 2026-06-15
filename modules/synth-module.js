@@ -3157,12 +3157,20 @@ export function createSynthModule({
         const candidateDegree = degree + offset + octaveShift * scaleSize;
         const pitch = clamp(scaleNote(root, intervals, candidateDegree, octave), LOW_NOTE, HIGH_NOTE);
         const leap = Math.abs(pitch - previousPitch);
-        const directionPenalty = leap > strictLeap ? 120 : 0;
+        let voiceLeadingPenalty = 0;
+        if (leap === 0) voiceLeadingPenalty -= 28;
+        else if (leap <= 2) voiceLeadingPenalty -= 24;
+        else if (leap <= 3) voiceLeadingPenalty -= 6;
+        else if (leap <= 4) voiceLeadingPenalty += 28;
+        else if (leap <= 5) voiceLeadingPenalty += 62;
+        else if (leap <= 7) voiceLeadingPenalty += 110;
+        else voiceLeadingPenalty += 180;
+        const directionPenalty = leap > strictLeap ? 160 : 0;
         const stepPenalty = Math.abs(offset) * (degreeFlex <= 0 ? 999 : 18);
         const octavePenalty = Math.abs(octaveShift) * 8;
         candidates.push({
           pitch,
-          score: leap * 5 + stepPenalty + octavePenalty + directionPenalty,
+          score: leap * 5 + voiceLeadingPenalty + stepPenalty + octavePenalty + directionPenalty,
         });
       }
     }
@@ -3171,8 +3179,9 @@ export function createSynthModule({
   }
 
   function pushGeneratedMelodicNote(target, root, intervals, degree, octave, velocity, start, duration, contour) {
+    const maxLeap = contour.forceStepMotion ? 2 : contour.maxLeap;
     const note = constrainedMelodicNote(root, intervals, degree, octave, contour.previousPitch, {
-      maxLeap: contour.maxLeap,
+      maxLeap,
       allowWideLeap: contour.allowWideLeap,
       degreeFlex: contour.degreeFlex,
     });
@@ -3184,7 +3193,8 @@ export function createSynthModule({
     }));
     const leap = Number.isFinite(contour.previousPitch) ? Math.abs(note - contour.previousPitch) : 0;
     contour.previousPitch = note;
-    contour.allowWideLeap = leap <= contour.maxLeap ? chance(contour.wideLeapChance || 0.04) : false;
+    contour.forceStepMotion = leap >= 3;
+    contour.allowWideLeap = false;
   }
 
   function functionalProgressions(scaleName, bassDegrees = []) {
@@ -3267,6 +3277,240 @@ export function createSynthModule({
     return { shape, inversion, role };
   }
 
+  function normalizedDegree(degree, scaleName) {
+    const scaleSize = (SCALES[scaleName] || SCALES.minor).length;
+    return ((Math.round(Number(degree) || 0) % scaleSize) + scaleSize) % scaleSize;
+  }
+
+  function bassDegreeNearStep(stepIndex, bassContext) {
+    return bassContext.hasBass ? nearestBassDegree(stepIndex, bassContext) : 0;
+  }
+
+  function phraseBarCount(phraseLength, bar) {
+    return Math.max(1, Math.ceil(phraseLength / Math.max(0.001, bar)));
+  }
+
+  function pickProgression(scaleName, bassContext, barCount, density) {
+    const bassDegrees = Array.from(bassContext.active.values()).map((step) => step.degree);
+    const candidates = functionalProgressions(scaleName, bassDegrees);
+    const base = choose(candidates).slice();
+    const progression = [];
+    for (let barIndex = 0; barIndex < barCount; barIndex += 1) {
+      let degree = base[barIndex % base.length] ?? 0;
+      if (bassContext.hasBass) {
+        const bassStep = Math.round((barIndex * bassContext.stepCount) / barCount);
+        const bassDegree = bassDegreeNearStep(bassStep, bassContext);
+        if (chance(0.42 + density * 0.2)) {
+          degree = bassDegree + choose([0, 2, 4, -3, -1]);
+        }
+      }
+      if (barIndex > 0 && normalizedDegree(degree, scaleName) === normalizedDegree(progression[barIndex - 1], scaleName) && chance(0.68)) {
+        degree += choose([2, 4, -1]);
+      }
+      if (barIndex === barCount - 1 && chance(0.62)) degree = choose([0, base[0] ?? 0, 4]);
+      progression.push(degree);
+    }
+    return progression;
+  }
+
+  function pitchForDegreeNear(root, intervals, degree, octave, targetPitch, rangeMin, rangeMax) {
+    const scaleSize = intervals.length;
+    const candidates = [];
+    for (let octaveShift = -3; octaveShift <= 3; octaveShift += 1) {
+      const pitch = scaleNote(root, intervals, degree + octaveShift * scaleSize, octave);
+      if (pitch < rangeMin || pitch > rangeMax) continue;
+      const target = Number.isFinite(targetPitch) ? targetPitch : (rangeMin + rangeMax) / 2;
+      candidates.push({ pitch, score: Math.abs(pitch - target) });
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    return candidates[0]?.pitch ?? clamp(scaleNote(root, intervals, degree, octave), rangeMin, rangeMax);
+  }
+
+  function voiceChord(root, intervals, chordDegree, shape, octave, previousChord, { inversion = 0, rangeMin = 48, rangeMax = 84 } = {}) {
+    const scaleSize = intervals.length;
+    const safeInversion = clamp(Math.round(Number(inversion) || 0), 0, Math.max(0, shape.length - 1));
+    const baseTargets = previousChord?.length
+      ? previousChord
+      : shape.map((_, index) => rangeMin + 7 + index * 5);
+    const pitches = shape.map((offset, index) => {
+      const moved = chordDegree + offset + (index < safeInversion ? scaleSize : 0);
+      return pitchForDegreeNear(root, intervals, moved, octave - (index < safeInversion ? 1 : 0), baseTargets[Math.min(index, baseTargets.length - 1)], rangeMin, rangeMax);
+    });
+    return [...new Set(pitches)].sort((a, b) => a - b);
+  }
+
+  function synthRhythmTemplate(mode, density, bassContext) {
+    const sparse = density < 0.36;
+    if (mode === "chords") {
+      return sparse
+        ? choose([[0, 9], [0, 6, 13], [0, 10]])
+        : choose([[0, 5, 11], [0, 3, 8, 13], [0, 6, 10, 14], [1, 4, 9, 12, 15]]);
+    }
+    if (mode === "arp") {
+      return sparse
+        ? choose([[0, 4, 7, 12], [0, 5, 9, 14], [1, 6, 10, 13]])
+        : choose([[0, 2, 5, 7, 9, 12, 14], [1, 3, 6, 8, 11, 13, 15], [0, 3, 5, 6, 10, 12, 15], [0, 2, 4, 7, 11, 14, 15]]);
+    }
+    if (mode === "hybrid") {
+      return choose([[0, 4, 7, 10, 14], [0, 3, 8, 11, 15], [0, 2, 6, 8, 12, 14], [1, 4, 6, 9, 13, 15]]);
+    }
+    if (bassContext.hasBass) {
+      const answers = Array.from(bassContext.answerSteps).filter((step) => step >= 0 && step < 16);
+      const active = Array.from(bassContext.active.keys()).map((step) => step % 16);
+      if (answers.length >= 3 && chance(0.88)) return Array.from(new Set([
+        0,
+        4,
+        8,
+        12,
+        ...active.map((step) => (step + 1) % 16),
+        ...answers.slice(0, 8),
+      ])).sort((a, b) => a - b);
+    }
+    return sparse
+      ? choose([[0, 3, 7, 11], [1, 4, 8, 14], [2, 5, 9, 13]])
+      : choose([[0, 2, 5, 7, 10, 14], [1, 3, 4, 8, 11, 15], [0, 3, 6, 9, 12, 15], [2, 4, 7, 10, 13, 15]]);
+  }
+
+  function addHumanizedEchoStep(steps, density) {
+    const result = [...steps];
+    if (density < 0.42 || !steps.length) return result;
+    const anchors = steps.filter((step) => step < 14 && !result.includes(step + 1));
+    if (anchors.length && chance(0.35 + density * 0.28)) {
+      result.push(choose(anchors) + 1);
+    }
+    if (density > 0.72) {
+      const late = steps.filter((step) => step >= 8 && step < 15 && !result.includes(step + 1));
+      if (late.length && chance(0.42)) result.push(choose(late) + 1);
+    }
+    return Array.from(new Set(result)).sort((a, b) => a - b);
+  }
+
+  function chooseSynthMode({ isPadSound, isBassSound, density, bassContext }) {
+    if (isBassSound) return "bass";
+    if (bassContext.hasBass) return choose(density > 0.58 ? ["counter", "counter", "counter", "arp"] : ["counter", "counter", "arp"]);
+    return choose(density > 0.58 ? ["counter", "arp", "arp"] : ["counter", "arp"]);
+  }
+
+  function generateVelocity(step, base, density, accent = false) {
+    const strong = [0, 4, 8, 12].includes(step % 16);
+    const off = [3, 7, 11, 15].includes(step % 16);
+    return clamp(Math.round(base + (strong ? 12 : 0) + (accent ? 10 : 0) - (off ? 9 : 0) + (Math.random() - 0.5) * (16 + density * 12)), 34, 127);
+  }
+
+  function generatedNoteDuration(grid, phraseLength, position, density, role = "line", step = 0, nextStep = null) {
+    const remaining = Math.max(grid * 0.5, phraseLength - position);
+    const strong = [0, 4, 8, 12].includes(step % 16);
+    const pickup = [3, 7, 11, 15].includes(step % 16);
+    const syncopated = [2, 5, 6, 9, 10, 13, 14].includes(step % 16);
+    const untilNext = Number.isFinite(nextStep) && nextStep > step
+      ? Math.max(grid * 0.45, (nextStep - step) * grid)
+      : remaining;
+    let multiplier;
+    if (role === "bass") {
+      multiplier = strong
+        ? choose([1.5, 2, 2.5, 3, 4])
+        : pickup
+          ? choose([0.45, 0.65, 0.8, 1])
+          : choose([0.75, 1, 1.25, 1.5, 2]);
+    } else if (role === "arp") {
+      multiplier = pickup
+        ? choose([0.28, 0.35, 0.5])
+        : syncopated
+          ? choose([0.4, 0.55, 0.75, 0.9])
+          : choose([0.45, 0.65, 0.8, 1, 1.25]);
+    } else {
+      multiplier = strong
+        ? choose([1, 1.5, 2, density < 0.5 ? 3 : 1.25])
+        : pickup
+          ? choose([0.35, 0.5, 0.65])
+          : choose([0.5, 0.75, 1, 1.25, 1.5, density < 0.45 ? 2.5 : 0.75]);
+    }
+    const gap = role === "arp" || pickup ? grid * choose([0.08, 0.12, 0.18]) : grid * choose([0.12, 0.18, 0.25]);
+    const maxBeforeNext = Math.max(grid * 0.25, untilNext - gap);
+    return Math.min(grid * multiplier, maxBeforeNext, remaining);
+  }
+
+  function generationHitProbability(mode, step, hitIndex, density, bassContext) {
+    if (hitIndex === 0 || step === 0) return 1;
+    const normalizedStep = step % 16;
+    const strong = [0, 4, 8, 12].includes(normalizedStep);
+    const offbeat = [2, 6, 10, 14].includes(normalizedStep);
+    const pickup = [3, 7, 11, 15].includes(normalizedStep);
+    let probability = 0.52 + density * 0.42;
+    if (strong) probability += 0.18;
+    if (offbeat) probability += 0.05;
+    if (pickup) probability -= 0.18;
+    if (mode === "bass") probability += strong ? 0.1 : -0.04;
+    if (mode === "arp") probability += offbeat ? 0.07 : -0.03;
+    if (mode === "counter" && bassContext.hasBass) {
+      probability -= bassContext.active.has(normalizedStep) ? 0.16 : -0.08;
+    }
+    return clamp(probability, 0.22, 0.98);
+  }
+
+  function applyRhythmProbability(steps, mode, density, bassContext) {
+    const source = Array.from(new Set(steps)).sort((a, b) => a - b);
+    const kept = source.filter((step, hitIndex) => chance(generationHitProbability(mode, step, hitIndex, density, bassContext)));
+    if (!kept.includes(0)) kept.unshift(0);
+    const minHits = density < 0.36 ? 3 : density < 0.68 ? 4 : 5;
+    const strongFallbacks = source.filter((step) => [0, 4, 8, 12].includes(step % 16));
+    while (kept.length < Math.min(minHits, source.length)) {
+      const candidate = strongFallbacks.find((step) => !kept.includes(step))
+        ?? source.find((step) => !kept.includes(step));
+      if (!Number.isFinite(candidate)) break;
+      kept.push(candidate);
+    }
+    return kept.sort((a, b) => a - b);
+  }
+
+  function forceRootStart(notes, root, intervals, octave, loopStart, fallbackDuration) {
+    const rootNote = clamp(scaleNote(root, intervals, 0, octave), LOW_NOTE, HIGH_NOTE);
+    const atStart = notes.filter((event) => Math.abs(event.start - loopStart) < 0.0001);
+    if (!atStart.length) {
+      notes.push(clampNoteToTimeline({
+        note: rootNote,
+        velocity: 108,
+        start: loopStart,
+        duration: fallbackDuration,
+      }));
+      return;
+    }
+    const lowest = atStart.reduce((best, event) => (event.note < best.note ? event : best), atStart[0]);
+    lowest.note = rootNote;
+    lowest.velocity = Math.max(lowest.velocity || 0, 104);
+  }
+
+  function constrainGeneratedNotesToOctave(notes, root, intervals, octave) {
+    const rootNote = clamp(scaleNote(root, intervals, 0, octave), LOW_NOTE, HIGH_NOTE);
+    const minNote = rootNote;
+    const maxNote = Math.min(HIGH_NOTE, rootNote + 11);
+    notes.forEach((event) => {
+      let note = Number(event.note || rootNote);
+      while (note < minNote) note += 12;
+      while (note > maxNote) note -= 12;
+      event.note = clamp(note, minNote, maxNote);
+    });
+  }
+
+  function enforceMonophonicLine(notes, grid) {
+    const grouped = new Map();
+    notes.forEach((event) => {
+      const key = String(Math.round(event.start / Math.max(0.0001, grid)));
+      const current = grouped.get(key);
+      if (!current || event.velocity > current.velocity || (event.velocity === current.velocity && event.note < current.note)) {
+        grouped.set(key, event);
+      }
+    });
+    const sorted = [...grouped.values()].sort((a, b) => a.start - b.start || a.note - b.note);
+    for (let index = 0; index < sorted.length; index += 1) {
+      const current = sorted[index];
+      const next = sorted[index + 1];
+      if (next) current.duration = Math.min(current.duration, Math.max(grid * 0.5, next.start - current.start));
+    }
+    notes.length = 0;
+    sorted.forEach((event) => notes.push(event));
+  }
+
   function generateMidiPhrase() {
     const { rootNote, scaleName, intervals } = harmonicContext();
     const grid = snapGrid();
@@ -3280,257 +3524,97 @@ export function createSynthModule({
     const density = generateDensityAmount();
     const phraseLength = Math.max(grid, loopEnd - loopStart);
     const bassContext = generationBassContext();
-    const loopContext = { hasLoop: false, steps: new Set(), averageNote: null, densityHint: 0 };
-    const contextWeight = bassContext.hasBass ? 0.24 : 0;
     const phraseNotes = [];
+    const barCount = phraseBarCount(phraseLength, bar);
+    const progression = pickProgression(scaleName, bassContext, barCount, Math.min(1, density + (bassContext.hasBass ? 0.18 : 0)));
+    const mode = chooseSynthMode({ isPadSound, isBassSound, density, bassContext });
+    const stepDuration = bar / 16;
+    const root = isBassSound ? rootNote : rootNote + 12;
+    const chordRoot = rootNote;
+    const baseOctave = (isBassSound ? 0 : isPadSound ? 2 : 1) + octaveOffset;
+    const chordOctave = (isPadSound ? 1 : 2) + octaveOffset;
     const melodicContour = {
       previousPitch: null,
-      maxLeap: isBassSound ? 5 : isPadSound ? 12 : 5,
+      maxLeap: 7,
       allowWideLeap: false,
       degreeFlex: isBassSound ? 0 : 1,
-      wideLeapChance: density > 0.7 ? 0.06 : 0.025,
+      wideLeapChance: 0,
+      forceStepMotion: false,
     };
-    const motifs = [
-      [0, 2, 4, 2, 0, 3, 4, 5],
-      [0, 4, 2, 5, 4, 2, 1, 0],
-      [0, 1, 2, 4, 2, 0, 5, 4],
-      [0, 2, 3, 5, 4, 2, 0, 2],
-      [0, 0, 4, 5, 3, 2, 4, 1],
-      [4, 2, 0, 1, 2, 5, 4, 2],
-      [0, 5, 4, 2, 3, 4, 1, 0],
-      [2, 4, 5, 7, 5, 4, 2, 0],
-    ];
-    const rhythmPatterns = isBassSound
-      ? [[0, 2, 4, 6], [0, 3, 4, 7], [0, 2, 5, 7], [0, 4, 6], [0, 3, 5], [0, 2, 6, 7]]
-      : isPadSound
-        ? [[0], [0, 4], [0, 6]]
-        : [[0, 1, 3, 4, 6], [0, 2, 3, 5, 7], [0, 2, 4, 5, 7], [1, 2, 4, 6], [0, 3, 5, 6, 7], [0, 2, 3, 6], [1, 3, 4, 7], [0, 1, 4, 7]];
-    const motif = choose(motifs);
-    const rhythm = choose(rhythmPatterns);
-    const phraseMode = isBassSound
-      ? choose(["motif", "answer", "skip"])
-      : bassContext.hasBass
-        ? choose(["answer", "answer", "motif", "motif", "chordArp", density > 0.62 ? "arp" : "answer"])
-        : choose(["motif", "answer", "arp", "chords", "chords", "chordArp"]);
-    const baseOctave = (isBassSound ? 0 : isPadSound ? 3 : 2) + octaveOffset;
-    const root = isBassSound ? rootNote : rootNote + 12;
-    const counterpointSteps = Array.from(new Set([
-      ...Array.from(bassContext.counterSteps),
-    ])).filter((step) => step >= 0 && step < 16).sort((a, b) => a - b);
-    const contextualAnswerSteps = Array.from(new Set([
-      ...Array.from(bassContext.answerSteps),
-      ...Array.from(bassContext.counterSteps),
-    ]))
-      .filter((step) => step >= 0 && step < 16)
-      .sort((a, b) => a - b);
-    const bassDegrees = Array.from(bassContext.active.values()).map((step) => step.degree);
+    let previousChord = null;
 
-    const chordProgressions = functionalProgressions(scaleName, bassDegrees);
-    const chordRhythms = [
-      [0],
-      [0, 4],
-      [0, 3, 6],
-      [0, 2, 4, 6],
-      [0, 3, 4, 7],
-      [0, 2, 5],
-      [0, 3, 7, 10],
-      [0, 2, 5, 8, 11],
-      [0, 4, 6, 9, 12, 14],
-      [1, 4, 7, 10, 13],
-    ];
-    const arpOrders = [
-      [0, 1, 2, 1],
-      [0, 2, 1, 2],
-      [0, 1, 2, 3, 2, 1],
-      [0, 2, 3, 1, 2, 0],
-      [0, 1, 2, 4, 3, 2, 1, 0],
-    ];
-    const shouldGenerateStructured = !isBassSound
-      && (isPadSound || (["arp", "chords", "chordArp"].includes(phraseMode) && chance(bassContext.hasBass ? 0.22 + density * 0.34 : 0.42 + density * 0.42)));
-
-    if (shouldGenerateStructured) {
-      const progression = choose(chordProgressions);
-      let chordRhythm = choose(chordRhythms);
-      if (counterpointSteps.length && chance(0.7 + contextWeight)) {
-        chordRhythm = Array.from(new Set([
-          ...counterpointSteps.slice(0, isPadSound ? 4 : 7),
-          ...(isPadSound ? [0, 8] : [0, 4, 8, 12]),
-        ])).sort((a, b) => a - b);
-      }
-      const chordRoot = rootNote;
-      const chordOctave = (isPadSound ? 1 : 2) + octaveOffset;
-      const stepDuration = bar / 16;
-      const patternKind = isPadSound
-        ? "chords"
-        : phraseMode === "chordArp"
-          ? choose(["chords", "arp"])
-          : phraseMode === "arp" || phraseMode === "chords"
-            ? phraseMode
-            : choose(["arp", "chords"]);
-
+    if (mode === "bass") {
+      const bassRhythms = density < 0.45
+        ? [[0, 4, 8, 12], [0, 3, 8, 11], [0, 6, 10, 14]]
+        : [[0, 2, 4, 7, 8, 11, 14], [0, 3, 5, 8, 10, 12, 15], [0, 2, 6, 8, 9, 12, 14]];
       for (let barStart = 0; barStart < phraseLength - grid / 2; barStart += bar) {
         const barIndex = Math.floor(barStart / bar);
         const chordDegree = progression[barIndex % progression.length] ?? 0;
-        const { shape: chordShape, inversion, role: harmonicRole } = harmonyVoicing(chordDegree, scaleName, { density, isPad: isPadSound, barIndex });
-        if (patternKind === "arp") {
-          melodicContour.degreeFlex = 0;
-          const order = choose(arpOrders);
-          const arpSteps = counterpointSteps.length && chance(0.72 + contextWeight)
-            ? Array.from(new Set([...counterpointSteps, ...contextualAnswerSteps])).slice(0, 10)
-            : choose([[0, 2, 4, 6, 8, 10, 12, 14], [0, 3, 6, 8, 11, 14], [0, 2, 5, 7, 10, 12, 15], [1, 3, 4, 7, 9, 11, 14]]);
-          arpSteps.forEach((rhythmStep, hitIndex) => {
-            const position = barStart + rhythmStep * stepDuration;
-            if (position >= phraseLength - grid / 2) return;
-            if (hitIndex > 2 && density < 0.45 && chance(0.46 - density)) return;
-            const chordIndex = order[hitIndex % order.length] % chordShape.length;
-            const accent = rhythmStep === 0 || rhythmStep === 4 || rhythmStep === 8 || rhythmStep === 12;
-            const ghost = [3, 7, 11, 15].includes(rhythmStep);
-            const velocity = accent
-              ? Math.round(100 + Math.random() * 18)
-              : ghost
-                ? Math.round(48 + Math.random() * 20)
-                : Math.round(70 + Math.random() * 24);
-            const duration = Math.min(grid * choose([0.45, 0.72, 1, 1.35]), phraseLength - position);
-            const voicedDegree = chordDegree + chordShape[chordIndex] + (chordIndex < inversion ? 7 : 0);
-            const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0) + (hitIndex > 5 && chance(0.12 + density * 0.14) ? 1 : 0);
-            pushGeneratedMelodicNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, velocity, loopStart + position, duration, melodicContour);
-          });
-          if (chance((harmonicRole === "dominant" ? 0.48 : 0.32) + density * 0.38)) {
-            const stabStep = choose(harmonicRole === "dominant" ? [6, 8, 12] : [0, 4, 8]);
-            const position = barStart + stabStep * stepDuration;
-            const duration = Math.min(grid * choose([1, 1.5, 2]), phraseLength - position);
-            chordShape.slice(0, 3).forEach((shapeDegree, chordIndex) => {
-              pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + shapeDegree, chordOctave, Math.max(54, 88 - chordIndex * 8), loopStart + position, duration);
-            });
-          }
-        } else {
-          melodicContour.degreeFlex = isPadSound ? 0 : 1;
-          chordRhythm.forEach((rhythmStep, hitIndex) => {
-            const position = barStart + rhythmStep * stepDuration;
-            if (position >= phraseLength - grid / 2) return;
-            if (hitIndex > 0 && density < 0.45 && chance(0.58 - density)) return;
-            const nextStep = chordRhythm[hitIndex + 1] ?? 16;
-            const rawDuration = Math.max(grid, (nextStep - rhythmStep) * stepDuration * choose([0.55, 0.72, 0.88, 1]));
-            const duration = Math.min(rawDuration, phraseLength - position);
-            const strongHit = rhythmStep === 0 || rhythmStep === 4 || rhythmStep === 8 || rhythmStep === 12;
-            const offBeatHit = [2, 6, 10, 14].includes(rhythmStep);
-            const velocity = strongHit
-              ? Math.round(96 + Math.random() * 20)
-              : offBeatHit
-                ? Math.round(74 + Math.random() * 26)
-                : Math.round(54 + Math.random() * 24);
+        const rhythm = applyRhythmProbability(choose(bassRhythms), "bass", density, bassContext);
+        rhythm.forEach((step, hitIndex) => {
+          const position = barStart + step * stepDuration;
+          if (position >= phraseLength - grid / 2) return;
+          const degree = hitIndex === 0 ? chordDegree : chordDegree + choose([0, 0, 2, -1, 4]);
+          const duration = generatedNoteDuration(grid, phraseLength, position, density, "bass", step, rhythm[hitIndex + 1] ?? null);
+          pushGeneratedMelodicNote(phraseNotes, root, intervals, degree, baseOctave, generateVelocity(step, 86, density, hitIndex === 0), loopStart + position, duration, melodicContour);
+        });
+      }
+    } else {
+      for (let barStart = 0; barStart < phraseLength - grid / 2; barStart += bar) {
+        const barIndex = Math.floor(barStart / bar);
+        const chordDegree = progression[barIndex % progression.length] ?? 0;
+        const { shape, inversion, role } = harmonyVoicing(chordDegree, scaleName, { density, isPad: isPadSound, barIndex });
+        const chordPitches = voiceChord(chordRoot, intervals, chordDegree, shape.slice(0, isPadSound ? 4 : 3), chordOctave, previousChord, {
+          inversion,
+          rangeMin: isPadSound ? 48 : 55,
+          rangeMax: isPadSound ? 78 : 86,
+        });
+        previousChord = chordPitches;
+        const rhythm = applyRhythmProbability(addHumanizedEchoStep(synthRhythmTemplate(mode, density, bassContext), density), mode, density, bassContext);
 
-            chordShape.forEach((shapeDegree, chordIndex) => {
-              const voicedDegree = chordDegree + shapeDegree + (chordIndex < inversion ? 7 : 0);
-              const voicedOctave = chordOctave - (chordIndex < inversion ? 1 : 0);
-              pushGeneratedNote(phraseNotes, chordRoot, intervals, voicedDegree, voicedOctave, Math.max(42, velocity - chordIndex * 7), loopStart + position, duration);
-            });
-
-            if (!isPadSound && chance((harmonicRole === "dominant" ? 0.28 : 0.14) + density * 0.46) && position + grid < phraseLength) {
-              const tension = harmonicRole === "dominant" ? choose([6, 8, 9]) : choose([7, 8, 11]);
-              pushGeneratedNote(phraseNotes, chordRoot, intervals, chordDegree + tension, chordOctave, Math.max(48, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid));
-            }
+        if (mode === "arp") {
+          const arpOrder = choose([[0, 1, 2, 1], [0, 2, 1, 2], [0, 1, 2, 3, 2, 1], [1, 0, 2, 1]]);
+          rhythm.forEach((step, hitIndex) => {
+            const position = barStart + step * stepDuration;
+            if (position >= phraseLength - grid / 2) return;
+            if (hitIndex > 3 && density < 0.4 && chance(0.5)) return;
+            const chordIndex = arpOrder[hitIndex % arpOrder.length] % chordPitches.length;
+            phraseNotes.push(clampNoteToTimeline({
+              note: chordPitches[chordIndex],
+              velocity: generateVelocity(step, 78, density, hitIndex === 0),
+              start: loopStart + position,
+              duration: generatedNoteDuration(grid, phraseLength, position, density, "arp", step, rhythm[hitIndex + 1] ?? null),
+            }));
           });
         }
-      }
 
-      if (phraseNotes.length) {
-        state.notes = phraseNotes;
-        state.selectedIndices.clear();
-        state.selectedIndex = null;
-        sortNotesKeepSelection();
-        renderNotes();
-        const contextLabel = bassContext.hasBass ? " using bassline + key" : " using key";
-        setStatus(`Generated ${phraseNotes.length} ${patternKind === "arp" ? "accent arp" : "accent chord"} notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}.`);
-        return;
-      }
-    }
+        if (mode === "counter") {
+          const rhythmSteps = applyRhythmProbability(synthRhythmTemplate("counter", density, bassContext), "counter", density, bassContext);
+          const contourDegrees = choose([[0, 2, 4, 2, 1, 0], [2, 4, 5, 4, 2, 0], [4, 2, 0, 1, 2, 4], [0, -1, 1, 2, 4, 2]]);
+          rhythmSteps.forEach((step, hitIndex) => {
+            const position = barStart + step * stepDuration;
+            if (position >= phraseLength - grid / 2) return;
+            const bassStep = Math.round(((barStart + step * stepDuration) / grid)) % Math.max(1, bassContext.stepCount || 16);
+            if (bassContext.hasBass && bassContext.active.has(bassStep) && ![0, 4, 8, 12].includes(step) && chance(0.55 - density * 0.25)) return;
+            const bassDegree = bassDegreeNearStep(bassStep, bassContext);
+            const targetDegree = bassContext.hasBass
+              ? bassDegree + choose([2, 2, 2, 4, 4, -1])
+              : chordDegree + contourDegrees[hitIndex % contourDegrees.length];
+            const duration = generatedNoteDuration(grid, phraseLength, position, density, "line", step, rhythmSteps[hitIndex + 1] ?? null);
+            pushGeneratedMelodicNote(phraseNotes, root, intervals, targetDegree, baseOctave, generateVelocity(step, 82, density, hitIndex === 0), loopStart + position, duration, melodicContour);
+          });
+        }
 
-    for (let position = 0; position < phraseLength - grid / 2; position += grid) {
-      const stepIndex = Math.round(position / grid);
-      const beatIndex = Math.floor(position / (bar / BEATS_PER_BAR));
-      const phraseStep = stepIndex % 8;
-      const barStep = stepIndex % 16;
-      const strongBeat = stepIndex % 4 === 0;
-      const pickup = barStep === 14 || barStep === 15;
-      const syncopation = [3, 6, 7, 10, 11, 14].includes(barStep);
-      const context = contextualRhythmStep(stepIndex, bassContext, loopContext);
-      if (!isBassSound && context.bassAvoid && !context.loopHit && !strongBeat && chance(0.42 - density * 0.12)) continue;
-      if (!isPadSound && !strongBeat && density < 0.28 && chance(0.72 - density * 1.8)) continue;
-      if (!isBassSound && bassContext.hasBass && context.bassHit && !strongBeat && chance(0.48 - density * 0.24)) continue;
-      const shouldPlay = isPadSound
-        ? (rhythm.includes(phraseStep) || context.bassCounter || context.loopHit) && chance(0.1 + density * 0.78 + contextWeight)
-        : (rhythm.includes(phraseStep) && chance(0.04 + density * 0.78))
-          || (strongBeat && chance(0.08 + density * 0.34))
-          || (syncopation && chance(isBassSound ? density * 0.28 : density * 0.42))
-          || (context.bassHit && chance(isBassSound ? 0.32 + density * 0.44 + contextWeight : 0.1 + density * 0.22 + contextWeight))
-          || (context.bassCounter && chance(isBassSound ? 0.08 + density * 0.22 : 0.48 + density * 0.42))
-          || (context.bassAnswer && chance(isBassSound ? 0.08 + density * 0.22 : 0.28 + density * 0.32))
-          || (context.loopHit && chance(0.14 + density * 0.34));
-      if (!shouldPlay) continue;
-
-      let degree = strongBeat
-        ? choose([0, 0, 2, 4, 5])
-        : motif[stepIndex % motif.length];
-      if (context.bassHit) {
-        degree = isBassSound
-          ? context.bassHit.degree
-          : context.bassHit.degree + choose(isPadSound ? [2, 4, 6] : [2, 2, 4, 4, -2]);
-      } else if ((context.bassCounter || context.bassAnswer) && !isBassSound) {
-        const bassDegree = nearestBassDegree(barStep, bassContext);
-        degree = bassDegree + choose(context.bassCounter ? [1, 2, 2, 4, -1] : [1, 2, -1, -2]);
-      }
-      if (phraseMode === "answer" && beatIndex >= 4) degree += choose([1, 2, -1]);
-      if (phraseMode === "skip" && !strongBeat) degree += choose([-1, 0, 2]);
-      const velocityBoost = context.bassAccent ? 8 : context.loopHit ? 4 : 0;
-      const velocity = strongBeat
-        ? Math.round(98 + Math.random() * 16)
-        : pickup
-          ? Math.round(62 + Math.random() * 26)
-          : Math.round(68 + Math.random() * 32 + velocityBoost);
-      const duration = isPadSound
-        ? Math.min(bar, phraseLength - position)
-        : Math.min(grid * choose(phraseMode === "arp" ? [0.5, 1, 1, 1, 2] : [0.5, 1, 1, 2, 3]), phraseLength - position);
-
-      if (isPadSound) {
-        const bassDegree = context.bassHit?.degree ?? nearestBassDegree(barStep, bassContext);
-        const padDegree = context.bassHit || context.bassCounter || context.bassAnswer
-          ? bassDegree + choose([2, 4, 6])
-          : degree;
-        const { shape: chordDegrees, inversion } = harmonyVoicing(padDegree, scaleName, { density, isPad: true, barIndex: Math.floor(position / bar) });
-        chordDegrees.forEach((offset, chordIndex) => {
-          const voicedDegree = padDegree + offset + (chordIndex < inversion ? 7 : 0);
-          const voicedOctave = baseOctave - (chordIndex < inversion ? 1 : 0);
-          pushGeneratedNote(phraseNotes, root, intervals, voicedDegree, voicedOctave, velocity - chordIndex * 8, loopStart + position, duration);
-        });
-        continue;
-      }
-
-      const noteOctave = baseOctave + (beatIndex > 3 && !isBassSound && chance(0.12) ? 1 : 0);
-      pushGeneratedMelodicNote(phraseNotes, root, intervals, degree, noteOctave, velocity, loopStart + position, duration, melodicContour);
-      if (!isBassSound && (strongBeat || context.bassCounter || context.loopHit) && chance(0.24 + density * 0.42 + contextWeight * 0.35)) {
-        const compactShape = choose([[2], [4], [2, 4], [2, 5], [4, 6]]);
-        compactShape.forEach((offset, chordIndex) => {
-          pushGeneratedNote(
-            phraseNotes,
-            root,
-            intervals,
-            degree + offset,
-            noteOctave - (chordIndex > 0 && chance(0.28) ? 1 : 0),
-            Math.max(46, velocity - 10 - chordIndex * 8),
-            loopStart + position,
-            Math.min(duration, grid * choose([1, 1.5, 2])),
-          );
-        });
-      }
-      if (!isBassSound && phraseMode === "arp" && strongBeat && position + grid < phraseLength && chance(0.08 + density * 0.86)) {
-        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([1, 2, 4]), noteOctave, Math.max(62, velocity - 18), loopStart + position + grid, Math.min(grid, phraseLength - position - grid), melodicContour);
-      }
-      if (!isPadSound && !isBassSound && pickup && position + grid * 0.5 < phraseLength && chance(density * 0.76)) {
-        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([-1, 1, 2]), noteOctave, Math.max(55, velocity - 12), loopStart + position + grid * 0.5, Math.min(grid * 0.5, phraseLength - position - grid * 0.5), melodicContour);
-      }
-      if (isBassSound && syncopation && position + grid < phraseLength && chance(density * 0.48)) {
-        pushGeneratedMelodicNote(phraseNotes, root, intervals, degree + choose([0, -1, 1]), baseOctave, Math.max(58, velocity - 14), loopStart + position + grid, Math.min(grid, phraseLength - position - grid), melodicContour);
+        if (!isPadSound && density > 0.52 && chance(role === "dominant" ? 0.5 : 0.28)) {
+          const fillStart = barStart + choose([12, 13, 14]) * stepDuration;
+          const fillDegrees = role === "dominant" ? [4, 5, 6, 4] : [2, 1, 0, 2];
+          fillDegrees.forEach((offset, index) => {
+            const position = fillStart + index * grid * 0.5;
+            if (position >= phraseLength - grid / 4) return;
+            if (index > 0 && !chance(0.42 + density * 0.4)) return;
+            pushGeneratedMelodicNote(phraseNotes, root, intervals, chordDegree + offset, baseOctave, 58 + index * 7, loopStart + position, generatedNoteDuration(grid * 0.5, phraseLength, position, density, "arp", index, index + 1), melodicContour);
+          });
+        }
       }
     }
 
@@ -3542,6 +3626,9 @@ export function createSynthModule({
         duration: Math.min(bar, phraseLength),
       }));
     }
+    enforceMonophonicLine(phraseNotes, grid);
+    constrainGeneratedNotesToOctave(phraseNotes, root, intervals, baseOctave);
+    forceRootStart(phraseNotes, root, intervals, baseOctave, loopStart, Math.min(bar, phraseLength));
 
     state.notes = phraseNotes;
     state.selectedIndices.clear();
@@ -3549,7 +3636,7 @@ export function createSynthModule({
     sortNotesKeepSelection();
     renderNotes();
     const contextLabel = bassContext.hasBass ? " using bassline + key" : " using key";
-    setStatus(`Generated ${phraseNotes.length} MIDI notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}.`);
+    setStatus(`Generated ${phraseNotes.length} ${mode} notes${contextLabel} in ${scaleName}, octave ${octaveOffset >= 0 ? "+" : ""}${octaveOffset}.`);
   }
 
   function init() {
