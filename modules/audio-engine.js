@@ -32,6 +32,7 @@ export function createAudioEngine() {
     const outputLevel = Math.max(0, Math.min(1, level * gainDrift));
     const attack = Math.max(0, Number(options.attack || 0));
     const hold = Math.max(0, Number(options.hold || 0));
+    const holdCurve = options.holdCurve === "exp" ? "exp" : "flat";
     const decay = Math.max(0.001, Number(options.decay ?? options.release ?? 0.02));
     const sampleOffset = Math.max(0, Math.min(Math.max(0, buffer.duration - 0.001), Number(options.sampleOffset || 0)));
     const maxDuration = Number(options.duration || 0);
@@ -62,7 +63,12 @@ export function createAudioEngine() {
     gain.gain.cancelScheduledValues(startAt);
     gain.gain.setValueAtTime(0.0001, startAt);
     gain.gain.linearRampToValueAtTime(outputLevel, attackEnd);
-    gain.gain.setValueAtTime(outputLevel, Math.max(attackEnd + 0.001, holdEnd));
+    if (holdCurve === "exp" && holdEnd > attackEnd + 0.004) {
+      gain.gain.setValueAtTime(outputLevel, attackEnd);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, outputLevel * 0.78), holdEnd);
+    } else {
+      gain.gain.setValueAtTime(outputLevel, Math.max(attackEnd + 0.001, holdEnd));
+    }
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
     source.start(startAt, sampleOffset, duration);
     source.onended = () => {

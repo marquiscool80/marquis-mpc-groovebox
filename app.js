@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=steplen-gen1";
-import { createBassModule } from "./modules/bass-module.js?v=steplen-gen1";
-import { createKitStorage } from "./modules/kit-storage.js?v=steplen-gen1";
-import { createMixModule } from "./modules/mix-module.js?v=steplen-gen1";
-import { createSequencer } from "./modules/sequencer.js?v=steplen-gen1";
-import { createSynthModule } from "./modules/synth-module.js?v=steplen-gen1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=midi-note-probability1";
+import { createBassModule } from "./modules/bass-module.js?v=midi-note-probability1";
+import { createKitStorage } from "./modules/kit-storage.js?v=midi-note-probability1";
+import { createMixModule } from "./modules/mix-module.js?v=midi-note-probability1";
+import { createSequencer } from "./modules/sequencer.js?v=midi-note-probability1";
+import { createSynthModule } from "./modules/synth-module.js?v=midi-note-probability1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -61,6 +61,8 @@ const sequencer = createSequencer({
   inspectorEnvelopeReadout: document.querySelector("#drumEnvelopeReadout"),
   inspectorDecayLogButton: document.querySelector("#drumDecayLogButton"),
   inspectorDecayLinButton: document.querySelector("#drumDecayLinButton"),
+  inspectorHoldFlatButton: document.querySelector("#drumHoldFlatButton"),
+  inspectorHoldExpButton: document.querySelector("#drumHoldExpButton"),
   inspectorStartInput: null,
   inspectorAttackInput: null,
   inspectorHoldInput: null,

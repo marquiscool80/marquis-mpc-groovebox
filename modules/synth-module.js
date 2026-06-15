@@ -547,7 +547,7 @@ function selectionSignature(notes, selectedIndices) {
   return [...selectedIndices]
     .map((index) => notes[index])
     .filter(Boolean)
-    .map((event) => `${event.note}:${event.start}:${event.duration}:${event.velocity}`)
+    .map((event) => `${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`)
     .join("|");
 }
 
@@ -735,6 +735,7 @@ function createSynthFxBus(context) {
   const input = context.createGain();
   const leveler = context.createDynamicsCompressor();
   const output = context.createGain();
+  const transgate = context.createGain();
   const limiter = context.createDynamicsCompressor();
   const dry = context.createGain();
   const reverb = context.createConvolver();
@@ -765,6 +766,7 @@ function createSynthFxBus(context) {
   leveler.attack.value = 0.012;
   leveler.release.value = 0.18;
   output.gain.value = 0.92;
+  transgate.gain.value = 1;
   limiter.threshold.value = -2.5;
   limiter.knee.value = 0;
   limiter.ratio.value = 20;
@@ -799,19 +801,20 @@ function createSynthFxBus(context) {
   junoDepthB.gain.value = 0;
 
   input.connect(leveler);
-  leveler.connect(dry).connect(output);
-  leveler.connect(reverb).connect(reverbGain).connect(output);
-  leveler.connect(delay);
+  leveler.connect(transgate);
+  transgate.connect(dry).connect(output);
+  transgate.connect(reverb).connect(reverbGain).connect(output);
+  transgate.connect(delay);
   delay.connect(delayTone);
   delayTone.connect(delayGain).connect(output);
   delayTone.connect(delayDrive).connect(delayFeedback).connect(delay);
-  leveler.connect(adaDelay);
+  transgate.connect(adaDelay);
   adaDelay.connect(adaFeedback).connect(adaDelay);
   adaDelay.connect(adaGain).connect(output);
   adaLfo.connect(adaDepth).connect(adaDelay.delayTime);
-  leveler.connect(lowpass).connect(lowpassGain).connect(output);
-  leveler.connect(junoDelayA).connect(junoGain);
-  leveler.connect(junoDelayB).connect(junoGain);
+  transgate.connect(lowpass).connect(lowpassGain).connect(output);
+  transgate.connect(junoDelayA).connect(junoGain);
+  transgate.connect(junoDelayB).connect(junoGain);
   junoGain.connect(output);
   output.connect(limiter).connect(context.destination);
   junoLfo.connect(junoDepthA).connect(junoDelayA.delayTime);
@@ -823,6 +826,7 @@ function createSynthFxBus(context) {
     input,
     leveler,
     output,
+    transgate,
     limiter,
     dry,
     reverb,
@@ -1269,6 +1273,9 @@ export function createSynthModule({
   const synthAdaFlangerInput = root.querySelector(".synth-ada-flanger");
   const synthLowpassInput = root.querySelector(".synth-lowpass");
   const synthJunoChorusInput = root.querySelector(".synth-juno-chorus");
+  const synthTransgateInput = root.querySelector(".synth-transgate");
+  const synthTransgatePatternSelect = root.querySelector(".synth-transgate-pattern");
+  const synthTransgateSyncSelect = root.querySelector(".synth-transgate-sync");
   const synthTapeStopEnable = root.querySelector(".synth-tape-stop-enable");
   const synthTapeStopTimeInput = root.querySelector(".synth-tape-stop-time");
   const synthTapeStopDepthInput = root.querySelector(".synth-tape-stop-depth");
@@ -1291,6 +1298,7 @@ export function createSynthModule({
     synthAdaFlangerInput,
     synthLowpassInput,
     synthJunoChorusInput,
+    synthTransgateInput,
   ].filter(Boolean);
   const lfoVisualTargets = [
     ["synthLevel", synthLevelInput, 0, 1.5],
@@ -1309,6 +1317,7 @@ export function createSynthModule({
     ["ada", synthAdaFlangerInput, 0, 1],
     ["lowpass", synthLowpassInput, 0, 1],
     ["juno", synthJunoChorusInput, 0, 1],
+    ["transgate", synthTransgateInput, 0, 1],
   ].filter(([, control]) => control);
   const userPcmInput = root.querySelector(".user-pcm-input");
   const userPcmDropZone = root.querySelector(".pcm-drop-zone");
@@ -1327,6 +1336,7 @@ export function createSynthModule({
   const selectedStart = root.querySelector(".midi-selected-start");
   const selectedLength = root.querySelector(".midi-selected-length");
   const selectedVelocity = root.querySelector(".midi-selected-velocity");
+  const selectedProbability = root.querySelector(".midi-selected-probability");
   const barsInput = root.querySelector(".midi-bars");
   const loopStartInput = root.querySelector(".midi-loop-start");
   const loopEndInput = root.querySelector(".midi-loop-end");
@@ -1394,7 +1404,47 @@ export function createSynthModule({
 
   function synthLevel() {
     const mods = readFxLfoModulation();
-    return modulatedControlValue(synthLevelInput, 100, mods, "synthLevel", 0, 1.5);
+    return modulatedControlValue(synthLevelInput, 100, mods, "synthLevel", 0, 1.5) * presetLevelCompensation(activePreset());
+  }
+
+  function presetLevelCompensation(currentPreset) {
+    const baseGain = Number(currentPreset?.gain ?? (currentPreset?.samples ? 0.34 : 0.24));
+    const target = currentPreset?.samples ? 0.34 : 0.24;
+    return clamp(target / Math.max(0.08, baseGain), 0.62, 1.72);
+  }
+
+  function transgateAmount() {
+    const mods = readFxLfoModulation();
+    return modulatedControlValue(synthTransgateInput, 0, mods, "transgate", 0, 1);
+  }
+
+  function transgatePatternValue(stepIndex) {
+    const sync = synthTransgateSyncSelect?.value || "sixteenth";
+    const divisor = transgateSyncDivisor(sync);
+    const step = ((Math.floor(Math.round(stepIndex) / divisor) % 16) + 16) % 16;
+    const patterns = {
+      pulse: [1, 0.16, 0.82, 0.16, 1, 0.2, 0.72, 0.18, 1, 0.16, 0.82, 0.16, 1, 0.24, 0.6, 0.18],
+      offbeat: [0.18, 1, 0.24, 0.86, 0.18, 1, 0.24, 0.76, 0.18, 1, 0.24, 0.86, 0.18, 1, 0.3, 0.7],
+      chop: [1, 0.08, 0.12, 0.08, 0.9, 0.08, 0.55, 0.08, 1, 0.08, 0.12, 0.08, 0.8, 0.08, 0.48, 0.08],
+      syncopate: [1, 0.12, 0.56, 0.92, 0.16, 0.86, 0.18, 0.68, 1, 0.14, 0.5, 0.9, 0.16, 0.78, 0.36, 0.14],
+    };
+    const selected = patterns[synthTransgatePatternSelect?.value || "pulse"] || patterns.pulse;
+    return selected[step] ?? 1;
+  }
+
+  function transgateSyncDivisor(sync = synthTransgateSyncSelect?.value || "sixteenth") {
+    if (sync === "quarter") return 4;
+    if (sync === "eighth") return 2;
+    return 1;
+  }
+
+  function applyTransgateStep(stepIndex, scheduledTime = state.context?.currentTime || 0) {
+    if (!state.fx?.transgate || !state.context) return;
+    const amount = transgateAmount();
+    const target = 1 - amount * (1 - transgatePatternValue(stepIndex));
+    const time = Math.max(state.context.currentTime, scheduledTime);
+    state.fx.transgate.gain.cancelScheduledValues(time);
+    state.fx.transgate.gain.setTargetAtTime(clamp(target, 0.035, 1), time, 0.006 + (1 - amount) * 0.018);
   }
 
   function lfoRateMultiplier(rate) {
@@ -1424,6 +1474,7 @@ export function createSynthModule({
       synthLevel: 0,
       synthAttack: 0,
       synthRelease: 0,
+      transgate: 0,
     };
     if (!state.context) return mods;
     const bpm = clamp(Number(bpmInput?.value || 120), 40, 220);
@@ -1459,10 +1510,12 @@ export function createSynthModule({
   function updateLfoControlledFaders(mods) {
     lfoVisualTargets.forEach(([target, control, min, max]) => {
       if (!control) return;
+      const active = lfoTargetIsActive(target);
+      control.classList.toggle("is-lfo-moving", active);
+      if (!active) return;
       const base = controlBaseNormalized(control, Number(control.value || 0), min, max);
       const value = modulatedFxValue(base, mods, target, min, max);
       control.value = String(Math.round(value * 100));
-      control.classList.toggle("is-lfo-moving", lfoTargetIsActive(target));
     });
   }
 
@@ -1506,6 +1559,7 @@ export function createSynthModule({
     const ada = modulatedControlValue(synthAdaFlangerInput, 0, mods, "ada");
     const lowpassOpen = modulatedControlValue(synthLowpassInput, 100, mods, "lowpass");
     const juno = modulatedControlValue(synthJunoChorusInput, 0, mods, "juno");
+    const gate = modulatedControlValue(synthTransgateInput, 0, mods, "transgate");
     const compressorAmount = modulatedControlValue(synthCompressorInput, 45, mods, "synthCompressor");
     const limiterAmount = modulatedControlValue(synthLimiterInput, 70, mods, "synthLimiter");
     const delayTime = 0.62 * (0.16 / 0.62) ** tapeSpeed;
@@ -1541,6 +1595,7 @@ export function createSynthModule({
     state.fx.junoDepthA.gain.setTargetAtTime(juno * 0.0045, now, 0.05);
     state.fx.junoDepthB.gain.setTargetAtTime(juno * -0.0038, now, 0.05);
     state.fx.junoGain.gain.setTargetAtTime(juno * 0.44, now, 0.03);
+    if (gate <= 0.001) state.fx.transgate.gain.setTargetAtTime(1, now, 0.03);
   }
 
   function generateOctaveOffset() {
@@ -1849,6 +1904,9 @@ export function createSynthModule({
         level: synthLevelInput?.value || "100",
         compressor: synthCompressorInput?.value || "45",
         limiter: synthLimiterInput?.value || "70",
+        transgate: synthTransgateInput?.value || "0",
+        transgatePattern: synthTransgatePatternSelect?.value || "pulse",
+        transgateSync: synthTransgateSyncSelect?.value || "sixteenth",
         tapeStopEnable: synthTapeStopEnable?.value || "off",
         tapeStopTime: synthTapeStopTimeInput?.value || "45",
         tapeStopDepth: synthTapeStopDepthInput?.value || "28",
@@ -1857,6 +1915,7 @@ export function createSynthModule({
       notes: state.notes.map((event) => ({
         note: clamp(Number(event.note), LOW_NOTE, HIGH_NOTE),
         velocity: clamp(Number(event.velocity || 100), 1, 127),
+        probability: noteProbability(event),
         start: Math.max(0, Number(event.start || 0)),
         duration: Math.max(0.01, Number(event.duration || snapGrid())),
       })),
@@ -1876,6 +1935,9 @@ export function createSynthModule({
     if (synthLevelInput) synthLevelInput.value = controls.level || "100";
     if (synthCompressorInput) synthCompressorInput.value = controls.compressor || "45";
     if (synthLimiterInput) synthLimiterInput.value = controls.limiter || "70";
+    if (synthTransgateInput) synthTransgateInput.value = controls.transgate || "0";
+    if (synthTransgatePatternSelect) synthTransgatePatternSelect.value = controls.transgatePattern || "pulse";
+    if (synthTransgateSyncSelect) synthTransgateSyncSelect.value = controls.transgateSync || "sixteenth";
     if (synthTapeStopEnable) synthTapeStopEnable.value = controls.tapeStopEnable || "off";
     if (synthTapeStopTimeInput) synthTapeStopTimeInput.value = controls.tapeStopTime || "45";
     if (synthTapeStopDepthInput) synthTapeStopDepthInput.value = controls.tapeStopDepth || "28";
@@ -1885,6 +1947,7 @@ export function createSynthModule({
     state.notes = (snapshot.notes || []).map((event) => clampNoteToTimeline({
       note: clamp(Number(event.note || 60), LOW_NOTE, HIGH_NOTE),
       velocity: clamp(Number(event.velocity || 100), 1, 127),
+      probability: noteProbability(event),
       start: Math.max(0, Number(event.start || 0)),
       duration: Math.max(snapGrid(), Number(event.duration || snapGrid())),
     }));
@@ -1942,10 +2005,19 @@ export function createSynthModule({
     return timelineBars() * secondsPerBar(bpmInput?.value);
   }
 
+  function noteProbability(event) {
+    return clamp(Number(event?.probability ?? 100), 0, 100);
+  }
+
+  function noteShouldPlay(event) {
+    return Math.random() * 100 < noteProbability(event);
+  }
+
   function clampNoteToTimeline(event) {
     const maxEnd = timelineLength();
     event.start = clamp(event.start, 0, Math.max(0, maxEnd - snapGrid()));
     event.duration = clamp(event.duration, snapGrid(), maxEnd - event.start);
+    event.probability = noteProbability(event);
     return event;
   }
 
@@ -2157,6 +2229,7 @@ export function createSynthModule({
     if (selectedStart) selectedStart.textContent = event ? formatBarsBeats(event.start, bpmInput?.value) : "--";
     if (selectedLength) selectedLength.textContent = event ? formatBarsBeats(event.duration, bpmInput?.value) : "--";
     if (selectedVelocity) selectedVelocity.textContent = event ? String(event.velocity) : "--";
+    if (selectedProbability) selectedProbability.textContent = event ? `${Math.round(noteProbability(event))}%` : "--";
   }
 
   function setTool(tool) {
@@ -2182,7 +2255,7 @@ export function createSynthModule({
     const wanted = new Set(signature.split("|").filter(Boolean));
     const selected = new Set();
     state.notes.forEach((event, index) => {
-      const key = `${event.note}:${event.start}:${event.duration}:${event.velocity}`;
+      const key = `${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`;
       if (wanted.has(key)) selected.add(index);
     });
     state.selectedIndices = selected;
@@ -2377,18 +2450,25 @@ export function createSynthModule({
 
       if (velocityLane) {
         const velocity = document.createElement("button");
-        velocity.className = `velocity-bar${state.selectedIndices.has(index) ? " is-selected" : ""}`;
+        const probability = noteProbability(event);
+        velocity.className = `velocity-bar${state.selectedIndices.has(index) ? " is-selected" : ""}${probability < 100 ? " is-probability-reduced" : ""}`;
         velocity.type = "button";
         velocity.style.left = `${left}%`;
         velocity.style.height = `${Math.max(8, (event.velocity / 127) * 100)}%`;
-        velocity.title = "Drag up/down changes velocity.";
+        velocity.dataset.probability = `${Math.round(probability)}%`;
+        velocity.title = "Drag changes velocity. Shift+drag changes probability.";
         velocity.addEventListener("pointerdown", (pointerEvent) => {
           pointerEvent.preventDefault();
           selectSingle(index);
+          const editProbability = pointerEvent.shiftKey;
           const rect = velocityLane.getBoundingClientRect();
           function move(moveEvent) {
             const amount = 1 - clamp((moveEvent.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
-            event.velocity = Math.round(clamp(amount * 127, 1, 127));
+            if (editProbability) {
+              event.probability = Math.round(clamp(amount * 100, 0, 100));
+            } else {
+              event.velocity = Math.round(clamp(amount * 127, 1, 127));
+            }
             renderNotes();
             updateInspector();
           }
@@ -2454,6 +2534,7 @@ export function createSynthModule({
     state.notes.push({
       note: event.note,
       velocity: event.velocity,
+      probability: noteProbability(event),
       start: splitAt,
       duration: secondDuration,
     });
@@ -2504,6 +2585,7 @@ export function createSynthModule({
     state.notes.push({
       note,
       velocity: 100,
+      probability: 100,
       start,
       duration: snapGrid(),
     });
@@ -2580,6 +2662,7 @@ export function createSynthModule({
     state.clipboardNotes = selected.map((event) => ({
       note: event.note,
       velocity: event.velocity,
+      probability: noteProbability(event),
       startOffset: event.start - minStart,
       duration: event.duration,
     }));
@@ -2592,7 +2675,7 @@ export function createSynthModule({
     const wanted = new Set(insertedKeys);
     const selected = new Set();
     state.notes.forEach((event, index) => {
-      const key = `${event.note}:${event.start}:${event.duration}:${event.velocity}`;
+      const key = `${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`;
       if (wanted.has(key)) selected.add(index);
     });
     state.selectedIndices = selected;
@@ -2608,11 +2691,12 @@ export function createSynthModule({
       const event = clampNoteToTimeline({
         note: clamp(clip.note, LOW_NOTE, HIGH_NOTE),
         velocity: clamp(Number(clip.velocity || 100), 1, 127),
+        probability: noteProbability(clip),
         start: pasteStart + clip.startOffset,
         duration: Math.max(snapGrid(), clip.duration),
       });
       state.notes.push(event);
-      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}`);
+      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`);
     });
     sortNotesKeepSelection();
     selectInsertedNotes(insertedKeys);
@@ -2708,6 +2792,7 @@ export function createSynthModule({
         chordEvents.push(clampNoteToTimeline({
           note,
           velocity: clamp(Math.round((event.velocity || 96) - chordIndex * 7), 38, 127),
+          probability: noteProbability(event),
           start: snapTime(event.start, snapGrid()),
           duration,
         }));
@@ -2717,7 +2802,7 @@ export function createSynthModule({
     const insertedKeys = [];
     chordEvents.forEach((event) => {
       state.notes.push(event);
-      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}`);
+      insertedKeys.push(`${event.note}:${event.start}:${event.duration}:${event.velocity}:${noteProbability(event)}`);
     });
     sortNotesKeepSelection();
     selectInsertedNotes(insertedKeys);
@@ -2989,6 +3074,7 @@ export function createSynthModule({
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || state.playbackCycle !== cycle) return;
           if (!shouldPlay()) return;
+          if (!noteShouldPlay(event)) return;
           const currentPreset = activePreset();
           if (currentPreset.samples) loadPcmPreset(currentPreset);
           const voice = createVoice(state.context, synthDestination(), event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
@@ -3004,9 +3090,26 @@ export function createSynthModule({
         }, Math.max(0, event.start - loopStart) * 1000);
         state.playbackTimers.push(noteOnTimer);
       });
+    scheduleTransgateLoop(cycle, loopLength);
     state.loopTimer = window.setTimeout(() => {
       if (state.playing && state.playbackCycle === cycle) playRecorded();
     }, loopLength * 1000);
+  }
+
+  function scheduleTransgateLoop(cycle, loopLength) {
+    if (transgateAmount() <= 0.001) {
+      applyTransgateStep(0, state.context.currentTime);
+      return;
+    }
+    const stepSeconds = snapGrid() * transgateSyncDivisor();
+    const stepCount = Math.max(1, Math.ceil(loopLength / stepSeconds));
+    for (let index = 0; index < stepCount; index += 1) {
+      const timer = window.setTimeout(() => {
+        if (!state.playing || state.externalSync || state.playbackCycle !== cycle) return;
+        applyTransgateStep(index * transgateSyncDivisor(), state.context.currentTime);
+      }, Math.max(0, index * stepSeconds * 1000));
+      state.playbackTimers.push(timer);
+    }
   }
 
   function stopPlayback() {
@@ -3081,6 +3184,7 @@ export function createSynthModule({
       state.clockLoopPosition = stepPosition;
       state.clockUpdatedAt = state.context.currentTime;
       state.clockStepSeconds = stepSeconds;
+      applyTransgateStep(absoluteStep, state.context.currentTime);
       startPlayhead();
     }, clockUpdateDelay * 1000);
     state.playbackTimers.push(clockTimer);
@@ -3095,6 +3199,7 @@ export function createSynthModule({
         const noteOnTimer = window.setTimeout(() => {
           if (!state.playing || !state.externalSync) return;
           if (!shouldPlay()) return;
+          if (!noteShouldPlay(event)) return;
           const currentPreset = activePreset();
           if (currentPreset.samples) loadPcmPreset(currentPreset);
           const voice = createVoice(state.context, synthDestination(), event.note, event.velocity, currentPreset, sampleBuffersForPreset(currentPreset), synthLevel());
@@ -3778,6 +3883,9 @@ export function createSynthModule({
       synthAdaFlangerInput,
       synthLowpassInput,
       synthJunoChorusInput,
+      synthTransgateInput,
+      synthTransgatePatternSelect,
+      synthTransgateSyncSelect,
       ...synthLfoRows.flatMap((row) => [
         row.querySelector(".synth-lfo-target"),
         row.querySelector(".synth-lfo-rate"),
