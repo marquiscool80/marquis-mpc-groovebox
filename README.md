@@ -19,3 +19,6 @@ Open `http://127.0.0.1:8770`.
 - Per-track MIDI channel selector and level fader.
 - Browser MIDI output selector prepared for MPC integration.
 
+## Design Direction
+
+See `DESIGN_RULES.md` before changing the UI layout. MC-SQ01 uses a Swiss-grid-first hardware instrument style: functional zones, reference lines, mounting gaps, and visual browser checks guide every layout decision.
