@@ -69,10 +69,10 @@ function defaultStepLength(trackId) {
 }
 
 function defaultEnvelope(trackId) {
-  if (trackId === 1) return { start: 0, attack: 0, hold: 8, holdCurve: "flat", decay: 42, decayCurve: "log" };
-  if (trackId === 4) return { start: 0, attack: 0, hold: 3, holdCurve: "flat", decay: 18, decayCurve: "log" };
-  if (trackId === 5) return { start: 0, attack: 0, hold: 22, holdCurve: "flat", decay: 58, decayCurve: "log" };
-  return { start: 0, attack: 0, hold: 10, holdCurve: "flat", decay: 36, decayCurve: "log" };
+  if (trackId === 1) return { start: 0, attack: 0, hold: 8, decay: 42, decayCurve: "log" };
+  if (trackId === 4) return { start: 0, attack: 0, hold: 3, decay: 18, decayCurve: "log" };
+  if (trackId === 5) return { start: 0, attack: 0, hold: 22, decay: 58, decayCurve: "log" };
+  return { start: 0, attack: 0, hold: 10, decay: 36, decayCurve: "log" };
 }
 
 function stepMs(bpm) {
@@ -606,8 +606,7 @@ export function createSequencer({
   inspectorEnvelopeReadout,
   inspectorDecayLogButton,
   inspectorDecayLinButton,
-  inspectorHoldFlatButton,
-  inspectorHoldExpButton,
+  inspectorDecayExpButton,
   inspectorStartInput,
   inspectorAttackInput,
   inspectorHoldInput,
@@ -777,14 +776,13 @@ export function createSequencer({
     const attack = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100;
     const hold = Math.max(0, Math.min(100, Number(envelope.hold || 0))) / 100;
     const decay = Math.max(0, Math.min(100, Number(envelope.decay || 36))) / 100;
-    const holdCurve = envelope.holdCurve === "exp" ? "exp" : "flat";
-    const decayCurve = envelope.decayCurve === "lin" ? "lin" : "log";
+    const decayCurve = ["lin", "exp"].includes(envelope.decayCurve) ? envelope.decayCurve : "log";
     return {
       sampleOffset: track.buffer ? Math.min(track.buffer.duration - 0.001, track.buffer.duration * start) : 0,
       attack: attack * AHD_ATTACK_MAX,
       hold: hold * AHD_HOLD_MAX,
-      holdCurve,
       decay: 0.004 + decay * AHD_DECAY_MAX,
+      decayCurve,
       pan: Math.max(-1, Math.min(1, Number(track.balance || 0) / 100)),
       ...trackInsertOptions(track),
       meterTrack: track,
@@ -798,8 +796,7 @@ export function createSequencer({
     const attack = Math.max(0, Math.min(100, Number(envelope.attack || 0))) / 100;
     const hold = Math.max(0, Math.min(100, Number(envelope.hold || 0))) / 100;
     const decay = Math.max(0, Math.min(100, Number(envelope.decay || 36))) / 100;
-    const holdCurve = envelope.holdCurve === "exp" ? "exp" : "flat";
-    const decayCurve = envelope.decayCurve === "lin" ? "lin" : "log";
+    const decayCurve = ["lin", "exp"].includes(envelope.decayCurve) ? envelope.decayCurve : "log";
     const left = 0;
     const right = 0;
     const usableWidth = Math.max(24, width - left - right);
@@ -816,12 +813,11 @@ export function createSequencer({
       if (x > decayX) return 0;
       if (x < attackX) return Math.max(0.001, (x - startX) / Math.max(1, attackX - startX));
       if (x < holdX) {
-        if (holdCurve !== "exp") return 1;
-        const holdPosition = Math.max(0, Math.min(1, (x - attackX) / Math.max(1, holdX - attackX)));
-        return Math.max(0.78, 0.78 + 0.22 * Math.exp(-3.8 * holdPosition));
+        return 1;
       }
       const decayPosition = Math.max(0, Math.min(1, (x - holdX) / Math.max(1, decayX - holdX)));
       if (decayCurve === "lin") return Math.max(0, 1 - decayPosition);
+      if (decayCurve === "exp") return Math.max(0, (1 - decayPosition) ** 2.45);
       const curve = 5.2;
       const floor = Math.exp(-curve);
       return Math.max(0, (Math.exp(-curve * decayPosition) - floor) / (1 - floor));
@@ -834,7 +830,6 @@ export function createSequencer({
       start,
       attack,
       hold,
-      holdCurve,
       decay,
       decayCurve,
       duration,
@@ -942,13 +937,12 @@ export function createSequencer({
       if (inspectorAttackInput) inspectorAttackInput.value = String(Math.round(envelope.attack));
       if (inspectorHoldInput) inspectorHoldInput.value = String(Math.round(envelope.hold));
       if (inspectorDecayInput) inspectorDecayInput.value = String(Math.round(envelope.decay));
-      inspectorDecayLogButton?.classList.toggle("is-active", envelope.decayCurve !== "lin");
+      inspectorDecayLogButton?.classList.toggle("is-active", !["lin", "exp"].includes(envelope.decayCurve));
       inspectorDecayLinButton?.classList.toggle("is-active", envelope.decayCurve === "lin");
-      inspectorHoldFlatButton?.classList.toggle("is-active", envelope.holdCurve !== "exp");
-      inspectorHoldExpButton?.classList.toggle("is-active", envelope.holdCurve === "exp");
+      inspectorDecayExpButton?.classList.toggle("is-active", envelope.decayCurve === "exp");
     }
     if (inspectorBalanceInput) inspectorBalanceInput.value = String(Math.round(Number(track.balance || 0)));
-    if (inspectorBalanceInput) inspectorBalanceInput.style.setProperty("--balance-angle", `${Math.round(Number(track.balance || 0)) * 1.35}deg`);
+    setBalanceKnobAngle(track.balance || 0);
     if (inspectorBalanceValue) {
       const balance = Math.round(Number(track.balance || 0));
       inspectorBalanceValue.textContent = balance === 0 ? "C" : balance < 0 ? `L ${Math.abs(balance)}` : `R ${balance}`;
@@ -979,14 +973,18 @@ export function createSequencer({
     inspectorMeter.style.setProperty("--needle-angle", `${angle.toFixed(1)}deg`);
   }
 
+  function setBalanceKnobAngle(value) {
+    const angle = `${Math.round(Number(value || 0)) * 1.35}deg`;
+    inspectorBalanceInput?.style.setProperty("--balance-angle", angle);
+    inspectorBalanceInput?.closest(".drum-balance-control")?.style.setProperty("--balance-angle", angle);
+  }
+
   function updateSelectedTrackLevel(value) {
     const track = selectedTrack();
     if (!track) return;
     const level = Math.max(0, Math.min(100, Number(value || 0)));
     track.level = level / 100;
     if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${Math.round(level)}`;
-    const rowSlider = trackList?.querySelector(`.track-row[data-track="${track.id}"] .level-slider`);
-    if (rowSlider) rowSlider.value = String(Math.round(level));
   }
 
   function selectTrack(trackId, { renderRows = true } = {}) {
@@ -1445,13 +1443,10 @@ export function createSequencer({
               <button type="button" data-length="4">4</button>
               <button type="button" data-length="8">8</button>
               <button type="button" data-length="16">16</button>
+              <button type="button" data-length="32">32</button>
               <button type="button" data-length="64">64</button>
             </span>
           </span>
-        </label>
-        <label>
-          <span>Level</span>
-          <input class="level-slider" type="range" min="0" max="100" value="${Math.round(track.level * 100)}">
         </label>
       `;
 
@@ -1516,10 +1511,6 @@ export function createSequencer({
         track.stepParams = emptyStepParams();
         render();
         paintPlayhead();
-      });
-      row.querySelector(".level-slider").addEventListener("input", (event) => {
-        track.level = Number(event.target.value) / 100;
-        if (state.selectedTrackId === track.id) updateInspector();
       });
       row.querySelector(".length-input").addEventListener("change", (event) => {
         track.stepLength = Math.max(1, Math.min(STEP_COUNT, Math.round(Number(event.target.value || STEP_COUNT))));
@@ -2276,7 +2267,7 @@ export function createSequencer({
       const track = selectedTrack();
       if (!track) return;
       track.balance = Math.max(-100, Math.min(100, Number(inspectorBalanceInput.value || 0)));
-      inspectorBalanceInput.style.setProperty("--balance-angle", `${track.balance * 1.35}deg`);
+      setBalanceKnobAngle(track.balance);
       updateInspector();
     });
     inspectorBalanceInput?.addEventListener("pointerdown", (event) => {
@@ -2291,7 +2282,7 @@ export function createSequencer({
         const next = Math.max(-100, Math.min(100, startValue + (startY - moveEvent.clientY) * 1.4));
         track.balance = next;
         inspectorBalanceInput.value = String(Math.round(next));
-        inspectorBalanceInput.style.setProperty("--balance-angle", `${next * 1.35}deg`);
+        setBalanceKnobAngle(next);
         updateInspector();
       };
       const up = (upEvent) => {
@@ -2343,22 +2334,12 @@ export function createSequencer({
     [
       ["log", inspectorDecayLogButton],
       ["lin", inspectorDecayLinButton],
+      ["exp", inspectorDecayExpButton],
     ].forEach(([curve, button]) => {
       button?.addEventListener("click", () => {
         const track = selectedTrack();
         if (!track) return;
         track.envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), decayCurve: curve };
-        updateInspector();
-      });
-    });
-    [
-      ["flat", inspectorHoldFlatButton],
-      ["exp", inspectorHoldExpButton],
-    ].forEach(([curve, button]) => {
-      button?.addEventListener("click", () => {
-        const track = selectedTrack();
-        if (!track) return;
-        track.envelope = { ...defaultEnvelope(track.id), ...(track.envelope || {}), holdCurve: curve };
         updateInspector();
       });
     });

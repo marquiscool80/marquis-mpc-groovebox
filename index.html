@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=fill-toggle1">
+    <link rel="stylesheet" href="style.css?v=drumcut-knob1">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -20,6 +20,11 @@
           </div>
           <a class="home-link" href="../../">Back to Marquis Cool</a>
         </div>
+        <label class="drum-cutoff-control header-drum-cutoff" title="Global lowpass cutoff for the drum module">
+          <span>Drum Cut</span>
+          <input id="drumCutoffInput" type="range" min="0" max="100" value="100" aria-label="Drum filter cutoff">
+          <output id="drumCutoffValue">20k</output>
+        </label>
         <div class="transport-stack">
           <div class="header-actions">
             <button id="uiModeButton" class="transport-button ui-mode-toggle" type="button" aria-pressed="false">Logic UI</button>
@@ -72,11 +77,6 @@
       </header>
 
       <nav class="module-nav" aria-label="Module navigation">
-        <label class="drum-cutoff-control" title="Global lowpass cutoff for the drum module">
-          <span>Drum Cut</span>
-          <input id="drumCutoffInput" type="range" min="0" max="100" value="100" aria-label="Drum filter cutoff">
-          <output id="drumCutoffValue">20k</output>
-        </label>
         <div class="module-nav-item">
           <button class="module-nav-button is-active" type="button" data-target-page="drumsPage">Drums</button>
           <div class="module-nav-switches" aria-label="Drums mute and solo">
@@ -255,10 +255,9 @@
                 <span class="tool-label">Envelope</span>
                 <strong id="drumEnvelopeReadout">Drag yellow points</strong>
                 <div class="drum-curve-toggle" aria-label="Decay curve">
-                  <button id="drumDecayLogButton" type="button" class="is-active">Log</button>
-                  <button id="drumDecayLinButton" type="button">Lin</button>
-                  <button id="drumHoldFlatButton" type="button" class="is-active">H Flat</button>
-                  <button id="drumHoldExpButton" type="button">H Exp</button>
+                  <button id="drumDecayLogButton" type="button" class="is-active">D Log</button>
+                  <button id="drumDecayLinButton" type="button">D Lin</button>
+                  <button id="drumDecayExpButton" type="button">D Exp</button>
                 </div>
               </div>
             </div>
@@ -774,6 +773,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=fill-toggle1"></script>
+    <script type="module" src="app.js?v=drumcut-knob1"></script>
   </body>
 </html>

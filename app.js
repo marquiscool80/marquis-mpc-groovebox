@@ -1,9 +1,9 @@
-import { createAudioEngine } from "./modules/audio-engine.js?v=fill-toggle1";
-import { createBassModule } from "./modules/bass-module.js?v=fill-toggle1";
-import { createKitStorage } from "./modules/kit-storage.js?v=fill-toggle1";
-import { createMixModule } from "./modules/mix-module.js?v=fill-toggle1";
-import { createSequencer } from "./modules/sequencer.js?v=fill-toggle1";
-import { createSynthModule } from "./modules/synth-module.js?v=fill-toggle1";
+import { createAudioEngine } from "./modules/audio-engine.js?v=drumcut-knob1";
+import { createBassModule } from "./modules/bass-module.js?v=drumcut-knob1";
+import { createKitStorage } from "./modules/kit-storage.js?v=drumcut-knob1";
+import { createMixModule } from "./modules/mix-module.js?v=drumcut-knob1";
+import { createSequencer } from "./modules/sequencer.js?v=drumcut-knob1";
+import { createSynthModule } from "./modules/synth-module.js?v=drumcut-knob1";
 
 const audioEngine = createAudioEngine();
 const modulePerformance = {
@@ -61,8 +61,7 @@ const sequencer = createSequencer({
   inspectorEnvelopeReadout: document.querySelector("#drumEnvelopeReadout"),
   inspectorDecayLogButton: document.querySelector("#drumDecayLogButton"),
   inspectorDecayLinButton: document.querySelector("#drumDecayLinButton"),
-  inspectorHoldFlatButton: document.querySelector("#drumHoldFlatButton"),
-  inspectorHoldExpButton: document.querySelector("#drumHoldExpButton"),
+  inspectorDecayExpButton: document.querySelector("#drumDecayExpButton"),
   inspectorStartInput: null,
   inspectorAttackInput: null,
   inspectorHoldInput: null,
@@ -159,9 +158,11 @@ function formatDrumCutoff(value) {
 
 function updateDrumCutoff(value) {
   const normalized = Math.max(0, Math.min(100, Number(value || 0)));
+  const angle = -135 + normalized * 2.7;
   audioEngine.setDrumCutoff?.(normalized);
   drumCutoffValue.textContent = formatDrumCutoff(normalized);
   drumCutoffInput?.style.setProperty("--fader-fill", `${normalized}%`);
+  drumCutoffInput?.closest(".drum-cutoff-control")?.style.setProperty("--knob-angle", `${angle}deg`);
 }
 
 function initModuleSafely(name, initFn) {
