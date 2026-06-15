@@ -557,19 +557,9 @@ h1 {
   justify-items: end;
 }
 
-.header-actions {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  z-index: 4;
-  display: flex;
-  justify-content: flex-end;
-  width: auto;
-}
-
 .transport {
   display: grid;
-  grid-template-columns: minmax(118px, auto) repeat(6, minmax(78px, auto));
+  grid-template-columns: minmax(118px, auto) repeat(7, minmax(78px, auto));
   gap: 10px;
   align-items: center;
   justify-content: end;
@@ -692,7 +682,7 @@ select {
 .ui-mode-toggle {
   min-width: 94px;
   min-height: 36px;
-  align-self: end;
+  align-self: center;
   border-color: rgba(105, 167, 255, 0.46);
   background: #070a0b;
   color: #b8d6ff;
@@ -2543,10 +2533,10 @@ select {
 .sequencer-ruler,
 .track-row {
   display: grid;
-  grid-template-columns: 188px 46px 172px minmax(548px, 1fr) 112px 174px;
+  grid-template-columns: 170px 42px 150px minmax(508px, 1fr) 112px 184px;
   gap: 8px;
   align-items: center;
-  min-width: 1274px;
+  min-width: 1206px;
 }
 
 .sequencer-ruler {
@@ -2583,13 +2573,17 @@ select {
 
 .track-switches {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(2, 36px);
+  gap: 5px;
+  align-self: center;
+  align-content: center;
+  height: 77px;
 }
 
 .track-toggle,
 .module-toggle {
-  min-height: 34px;
+  min-height: 0;
   border: 1px solid rgba(143, 164, 158, 0.36);
   border-radius: 6px;
   background: #070a0b;
@@ -2655,19 +2649,28 @@ select {
 
 .track-head {
   display: grid;
-  grid-template-columns: 36px 1fr;
-  gap: 7px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
+  align-content: center;
+  align-self: center;
+  height: 77px;
   min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid rgba(143, 164, 158, 0.12);
+  border-radius: 6px;
+  background: rgba(5, 8, 9, 0.22);
 }
 
 .track-number {
   display: grid;
   place-items: center;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border: 1px solid rgba(255, 200, 87, 0.48);
   border-radius: 6px;
   color: var(--amber);
+  font-size: 0.7rem;
   font-weight: 950;
 }
 
@@ -2681,17 +2684,26 @@ select {
 }
 
 .track-head small {
+  display: block;
+  overflow: hidden;
   color: var(--muted);
+  font-size: 0.62rem;
   font-weight: 800;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .track-head em {
-  display: block;
+  display: -webkit-box;
+  overflow: hidden;
   color: var(--amber);
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-style: normal;
   font-weight: 900;
   line-height: 1.1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .snare-fx-knob {
@@ -2708,7 +2720,8 @@ select {
   grid-row: 1 / 3;
   align-self: stretch;
   width: 42px;
-  min-height: 78px;
+  min-height: 77px;
+  height: 77px;
   border: 1px solid rgba(255, 93, 87, 0.4);
   border-radius: 7px;
   background:
@@ -2776,10 +2789,14 @@ select {
 
 .sample-tools {
   display: grid;
-  grid-template-columns: minmax(58px, 1fr) 42px 58px;
-  grid-template-rows: repeat(2, 1fr);
-  gap: 6px;
+  grid-template-columns: 50px 42px 50px;
+  grid-template-rows: 36px 36px;
+  gap: 5px;
+  align-self: stretch;
+  align-items: stretch;
+  align-content: center;
   min-width: 0;
+  height: 77px;
 }
 
 .drum-tool-panel {
@@ -2835,10 +2852,10 @@ select {
 
 .drum-inspector {
   display: grid;
-  grid-template-columns: minmax(270px, 0.62fr) 54px minmax(360px, 1fr) 164px;
-  grid-template-rows: 144px 58px;
-  column-gap: 10px;
-  row-gap: 0;
+  grid-template-columns: minmax(218px, 0.52fr) 54px minmax(360px, 1fr) 212px;
+  grid-template-rows: 144px 50px;
+  column-gap: 12px;
+  row-gap: 8px;
   align-items: start;
   padding: 10px;
 }
@@ -2872,10 +2889,16 @@ select {
 
 .inspector-track {
   grid-row: 1 / 3;
-  align-self: center;
+  align-self: stretch;
   display: grid;
-  gap: 7px;
+  gap: 8px;
+  align-content: start;
   min-width: 0;
+  height: 202px;
+  padding: 8px;
+  border: 1px solid rgba(143, 164, 158, 0.18);
+  border-radius: 6px;
+  background: rgba(5, 8, 9, 0.26);
 }
 
 .inspector-track strong {
@@ -2922,7 +2945,7 @@ select {
 .drum-waveform {
   grid-column: 3;
   grid-row: 1;
-  align-self: start;
+  align-self: stretch;
   width: 100%;
   height: 144px;
   border: 1px solid rgba(105, 167, 255, 0.36);
@@ -2935,9 +2958,9 @@ select {
 .drum-level-strip {
   grid-column: 4;
   grid-row: 1 / 3;
-  align-self: start;
+  align-self: stretch;
   display: grid;
-  grid-template-columns: 96px 30px;
+  grid-template-columns: 100px 62px 28px;
   grid-template-rows: 18px 100px 24px;
   gap: 7px 10px;
   align-items: center;
@@ -2968,7 +2991,8 @@ select {
   position: relative;
   grid-column: 1;
   grid-row: 2;
-  justify-self: center;
+  justify-self: start;
+  margin-left: 4px;
   align-self: center;
   display: block;
   width: 94px;
@@ -3092,11 +3116,11 @@ select {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
-.drum-level-strip input {
-  grid-column: 2;
+#drumLevelInput {
+  grid-column: 3;
   grid-row: 2;
   justify-self: center;
-  width: 26px;
+  width: 24px;
   height: 118px;
   accent-color: #55d8a0;
   align-self: center;
@@ -3105,7 +3129,7 @@ select {
   appearance: slider-vertical;
 }
 
-.drum-level-strip output {
+#drumLevelValue {
   grid-column: 1 / -1;
   grid-row: 3;
   color: var(--green);
@@ -3245,8 +3269,8 @@ body[data-ui-mode="hardware"] .drum-lfo-knob {
   gap: 6px;
   align-items: center;
   align-content: center;
-  align-self: end;
-  height: 52px;
+  align-self: stretch;
+  height: 50px;
   min-height: 0;
   margin-top: 0;
   padding: 5px 8px;
@@ -3297,10 +3321,12 @@ body[data-ui-mode="hardware"] .drum-lfo-knob {
   justify-items: center;
   justify-content: center;
   justify-self: center;
-  margin-top: 5px;
-  margin-left: 22px;
-  width: 72px;
-  padding: 7px 7px 8px;
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
+  width: 62px;
+  min-height: 94px;
+  padding: 5px 5px 6px;
   border: 1px solid rgba(85, 240, 167, 0.36);
   border-radius: 6px;
   background:
@@ -3312,7 +3338,7 @@ body[data-ui-mode="hardware"] .drum-lfo-knob {
   content: "";
   position: absolute;
   left: 50%;
-  top: 33px;
+  top: 31px;
   z-index: 3;
   width: 12px;
   height: 20px;
@@ -3335,8 +3361,8 @@ body[data-ui-mode="hardware"] .drum-lfo-knob {
   grid-column: 1 / -1;
   grid-row: 1;
   justify-self: center;
-  font-size: 0.58rem;
-  letter-spacing: 0.08em;
+  font-size: 0.5rem;
+  letter-spacing: 0.06em;
 }
 
 .balance-center-mark {
@@ -3490,9 +3516,10 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
   align-items: center;
   justify-items: center;
   grid-row: 1 / 3;
-  min-height: 36px;
-  margin-left: 8px;
-  padding: 0 4px;
+  height: 77px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 5px;
   border: 1px dashed rgba(85, 240, 167, 0.42);
   border-radius: 6px;
   background: rgba(5, 8, 9, 0.72);
@@ -3508,6 +3535,8 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 .clear-sequence {
   min-width: 0;
   min-height: 36px;
+  height: 36px;
+  padding: 0 4px;
   border: 1px solid rgba(255, 200, 87, 0.52);
   border-radius: 6px;
   background:
@@ -3576,15 +3605,18 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 
 .step-stack {
   display: grid;
-  gap: 4px;
+  grid-template-rows: 52px 18px;
+  gap: 7px;
+  align-self: center;
+  height: 77px;
   min-width: 0;
   overflow: visible;
 }
 
 .steps {
   display: grid;
-  grid-template-columns: repeat(16, minmax(30px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(16, minmax(26px, 1fr));
+  gap: 5px;
   overflow: visible;
 }
 
@@ -3666,6 +3698,9 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
+  align-self: stretch;
+  align-content: center;
+  padding-right: 4px;
 }
 
 .synth-snapshots {
@@ -3675,7 +3710,9 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 }
 
 .snapshot-slot {
+  min-width: 24px;
   min-height: 24px;
+  padding: 0;
   border: 1px solid rgba(143, 164, 158, 0.3);
   border-radius: 4px;
   background: #070a0b;
@@ -3710,8 +3747,9 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 .step {
   position: relative;
   aspect-ratio: 1 / 1;
-  min-width: 30px;
-  margin: 13px 0;
+  min-width: 26px;
+  align-self: center;
+  margin: 0;
   border: 1px solid rgba(143, 164, 158, 0.22);
   border-radius: 3px;
   background: #070a0b;
@@ -3920,19 +3958,26 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 
 .row-controls label {
   display: grid;
-  gap: 5px;
+  grid-template-columns: 34px 1fr;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
 }
 
 .row-controls {
   display: grid;
-  grid-template-columns: 112px;
-  gap: 8px;
-  align-items: end;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  align-self: stretch;
+  align-items: start;
+  align-content: center;
+  min-width: 0;
+  padding-right: 8px;
 }
 
 .length-input {
   width: 100%;
-  min-height: 32px;
+  min-height: 24px;
   padding: 0 6px;
   border: 1px solid rgba(143, 164, 158, 0.38);
   border-radius: 6px;
@@ -3944,20 +3989,23 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 
 .length-control {
   display: grid;
-  grid-template-columns: minmax(42px, 1fr) 80px;
+  grid-template-columns: 32px 116px;
   gap: 4px;
   align-items: center;
+  min-width: 0;
 }
 
 .length-quick-buttons {
   display: grid;
-  grid-template-columns: repeat(3, 24px);
+  grid-template-columns: repeat(5, 20px);
   gap: 4px;
+  justify-content: start;
 }
 
 .length-quick-buttons button {
-  min-width: 24px;
+  min-width: 20px;
   min-height: 24px;
+  padding: 0;
   border: 1px solid rgba(143, 164, 158, 0.42);
   border-radius: 4px;
   background: rgba(5, 8, 9, 0.9);
@@ -3975,9 +4023,9 @@ body[data-ui-mode="hardware"] .drum-balance-control input::-moz-range-thumb {
 
 .row-controls span {
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.58rem;
   font-weight: 900;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 

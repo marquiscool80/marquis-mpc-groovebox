@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=drumcut-knob1">
+    <link rel="stylesheet" href="style.css?v=swiss-grid16">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -26,9 +26,6 @@
           <output id="drumCutoffValue">20k</output>
         </label>
         <div class="transport-stack">
-          <div class="header-actions">
-            <button id="uiModeButton" class="transport-button ui-mode-toggle" type="button" aria-pressed="false">Logic UI</button>
-          </div>
           <section class="transport" aria-label="Transport">
             <button id="playButton" class="transport-button play main-play-button" type="button" aria-pressed="false">Play</button>
             <label class="bpm-control">
@@ -72,6 +69,7 @@
               <button class="transition-sample-drop" type="button" data-slot="2"><span>FX 3</span></button>
               <button class="transition-sample-drop" type="button" data-slot="3"><span>FX 4</span></button>
             </div>
+            <button id="uiModeButton" class="transport-button ui-mode-toggle" type="button" aria-pressed="false">Logic UI</button>
           </section>
         </div>
       </header>
@@ -189,15 +187,6 @@
                 <span class="tool-label">Track</span>
                 <strong id="drumInspectorName">Kick</strong>
                 <small id="drumInspectorSample">No sample</small>
-                <label class="drum-balance-control">
-                  <span class="tool-label">Balance</span>
-                  <span class="balance-center-mark">C</span>
-                  <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
-                  <span class="balance-edge-row" aria-hidden="true">
-                    <span>L</span>
-                    <span>R</span>
-                  </span>
-                </label>
                 <div class="drum-insert-rack" aria-label="Selected drum track insert effects">
                   <span class="tool-label">Insert FX</span>
                   <label>
@@ -235,7 +224,7 @@
                 </select>
               </div>
               <canvas id="drumInspectorWaveform" class="drum-waveform" width="660" height="144" aria-label="Selected sample waveform and envelope editor"></canvas>
-              <label class="drum-level-strip" aria-label="Selected drum track volume">
+              <div class="drum-level-strip" aria-label="Selected drum track level and balance">
                 <span class="tool-label">Level</span>
                 <span id="drumInspectorMeter" class="vu-meter" aria-hidden="true">
                   <span class="vu-scale">
@@ -248,9 +237,18 @@
                   <span class="vu-needle"></span>
                   <span class="vu-pivot"></span>
                 </span>
-                <input id="drumLevelInput" type="range" min="0" max="100" value="80" orient="vertical">
+                <label class="drum-balance-control">
+                  <span class="tool-label">Balance</span>
+                  <span class="balance-center-mark">C</span>
+                  <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
+                  <span class="balance-edge-row" aria-hidden="true">
+                    <span>L</span>
+                    <span>R</span>
+                  </span>
+                </label>
+                <input id="drumLevelInput" type="range" min="0" max="100" value="80" orient="vertical" aria-label="Selected drum track volume">
                 <output id="drumLevelValue">80</output>
-              </label>
+              </div>
               <div class="drum-envelope-readout">
                 <span class="tool-label">Envelope</span>
                 <strong id="drumEnvelopeReadout">Drag yellow points</strong>
