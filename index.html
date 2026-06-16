@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=balance-hitbox1">
+    <link rel="stylesheet" href="style.css?v=track-color-override1">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -182,7 +182,16 @@
                 <span class="tool-label">Seq Density <output id="densityValue">60</output></span>
                 <input id="densityInput" type="range" min="0" max="100" value="60" title="Controls Generate Seq: lower values create fewer optional hits, higher values add more ghost hits, ratchets and fills.">
               </label>
-              <span class="tool-hint">Click/drag draws. Hold E to erase.</span>
+              <details class="shortcut-hint">
+                <summary>Shortcuts</summary>
+                <div>
+                  <span>Click/drag draws steps.</span>
+                  <span>Hold E to erase.</span>
+                  <span>Ctrl-drag changes velocity.</span>
+                  <span>Alt-drag controls ratchet/roll where available.</span>
+                  <span>Shift-click toggles flam or mode where available.</span>
+                </div>
+              </details>
             </div>
             <div class="drum-inspector" aria-label="Selected drum track inspector">
               <div class="inspector-track">
@@ -782,6 +791,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=balance-dblclick1"></script>
+    <script type="module" src="app.js?v=track-color-override1"></script>
   </body>
 </html>

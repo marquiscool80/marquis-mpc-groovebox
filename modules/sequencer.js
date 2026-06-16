@@ -1,5 +1,5 @@
 import { bindSampleDrop } from "./dragdrop.js";
-import { STEP_COUNT, TRACKS } from "./tracks.js";
+import { STEP_COUNT, TRACKS } from "./tracks.js?v=track-color1";
 
 const VISIBLE_STEPS = 16;
 const TRACK_SNAPSHOT_STORAGE_KEY = "marquis-mpc-track-snapshots";
@@ -11,6 +11,7 @@ const SCHEDULER_AHEAD_SECONDS = 0.12;
 const AHD_ATTACK_MAX = 0.08;
 const AHD_HOLD_MAX = 3.0;
 const AHD_DECAY_MAX = 1.4;
+const FALLBACK_TRACK_COLOR = "#55f0a7";
 
 function readStoredTrackSnapshots() {
   try {
@@ -73,6 +74,38 @@ function defaultEnvelope(trackId) {
   if (trackId === 4) return { start: 0, attack: 0, hold: 3, decay: 18, decayCurve: "log" };
   if (trackId === 5) return { start: 0, attack: 0, hold: 22, decay: 58, decayCurve: "log" };
   return { start: 0, attack: 0, hold: 10, decay: 36, decayCurve: "log" };
+}
+
+function normalizeTrackColor(color, fallback = FALLBACK_TRACK_COLOR) {
+  const value = String(color || "").trim();
+  return /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
+}
+
+function hexToRgb(color) {
+  const value = normalizeTrackColor(color).slice(1);
+  return {
+    r: parseInt(value.slice(0, 2), 16),
+    g: parseInt(value.slice(2, 4), 16),
+    b: parseInt(value.slice(4, 6), 16),
+  };
+}
+
+  function trackColorVars(color) {
+    const normalized = normalizeTrackColor(color);
+    const { r, g, b } = hexToRgb(normalized);
+    return {
+      color: normalized,
+    rgb: `${r}, ${g}, ${b}`,
+      dark: `rgb(${Math.round(r * 0.36)}, ${Math.round(g * 0.36)}, ${Math.round(b * 0.36)})`,
+    };
+  }
+
+function applyTrackColorVars(element, color) {
+  if (!element) return;
+  const colorVars = trackColorVars(color);
+  element.style.setProperty("--track-color", colorVars.color);
+  element.style.setProperty("--track-color-rgb", colorVars.rgb);
+  element.style.setProperty("--track-color-dark", colorVars.dark);
 }
 
 function stepMs(bpm) {
@@ -644,6 +677,7 @@ export function createSequencer({
       buffer: null,
       fileName: "drop sample",
       level: track.level,
+      color: normalizeTrackColor(track.color),
       balance: 0,
       muted: false,
       solo: false,
@@ -928,6 +962,10 @@ export function createSequencer({
   function updateInspector() {
     const track = selectedTrack();
     if (!track) return;
+    const inspectorPlate = inspectorName?.closest(".inspector-track");
+    if (inspectorPlate) {
+      applyTrackColorVars(inspectorPlate, track.color);
+    }
     if (inspectorName) inspectorName.textContent = track.name;
     if (inspectorSample) inspectorSample.textContent = track.fileName === "drop sample" ? "No sample" : track.fileName;
     if (inspectorEnvelopeReadout) {
@@ -1097,6 +1135,10 @@ export function createSequencer({
     };
   }
 
+  function cloneStepParams(stepParams = []) {
+    return Array.from({ length: STEP_COUNT }, (_, index) => cloneStepParam(stepParams[index]));
+  }
+
   function duplicateTrackPatternForward(track) {
     const currentLength = Math.max(1, Math.min(STEP_COUNT, Number(track.stepLength || STEP_COUNT)));
     const sourceStart = currentLength >= STEP_COUNT ? visibleStart() : 0;
@@ -1144,6 +1186,7 @@ export function createSequencer({
       tracks: state.tracks.map((track) => ({
         id: track.id,
         level: track.level,
+        color: normalizeTrackColor(track.color),
         balance: track.balance,
         muted: track.muted,
         solo: track.solo,
@@ -1166,6 +1209,7 @@ export function createSequencer({
       const track = state.tracks.find((item) => item.id === savedTrack.id);
       if (!track) return;
       track.level = Number.isFinite(savedTrack.level) ? savedTrack.level : track.level;
+      track.color = normalizeTrackColor(savedTrack.color, track.color);
       track.balance = Number.isFinite(savedTrack.balance) ? savedTrack.balance : 0;
       track.muted = Boolean(savedTrack.muted);
       track.solo = Boolean(savedTrack.solo);
@@ -1250,6 +1294,7 @@ export function createSequencer({
       const row = document.createElement("article");
       row.className = "track-row";
       row.dataset.track = String(track.id);
+      applyTrackColorVars(row, track.color);
       row.classList.toggle("has-sample", Boolean(track.buffer));
       row.classList.toggle("is-muted", track.muted);
       row.classList.toggle("is-solo", track.solo);
@@ -1257,24 +1302,15 @@ export function createSequencer({
 
       const head = document.createElement("div");
       head.className = "track-head";
-      const kickHint = track.id === 1 ? "<em>Ctrl-drag=velocity</em>" : "";
-      const clapHint = track.id === 3 ? "<em>Ctrl-drag=velocity</em>" : "";
-      const hatHint = track.id === 4
-        ? "<em>Drag=pitch / Ctrl-drag=velocity / Alt-drag=ratchet / Shift+Alt=mode</em>"
-        : track.id === 5
-          ? "<em>Ctrl-drag=velocity</em>"
-          : "";
-      const snareHint = track.id === 2 ? "<em>Drag=tune / Ctrl-drag=velocity / Alt-drag=roll / Shift-click=flam</em>" : "";
       head.innerHTML = `
-        <span class="track-number">${String(track.id).padStart(2, "0")}</span>
-        <div>
-          <strong>${track.name}</strong>
-          <small>${track.pad}</small>
-          ${kickHint}
-          ${clapHint}
-          ${hatHint}
-          ${snareHint}
-        </div>
+          <span class="track-number">${String(track.id).padStart(2, "0")}</span>
+          <div>
+            <strong>${track.name}</strong>
+            <small>${track.pad}</small>
+            <label class="track-color-control" title="${track.name} color">
+              <input type="color" value="${normalizeTrackColor(track.color)}" aria-label="${track.name} color">
+            </label>
+          </div>
       `;
       const trackSwitches = document.createElement("div");
       trackSwitches.className = "track-switches";
@@ -1310,7 +1346,13 @@ export function createSequencer({
       clearSequenceButton.className = "clear-sequence";
       clearSequenceButton.type = "button";
       clearSequenceButton.textContent = "Clear Seq";
-      sampleTools.append(drop, generateButton, clearSequenceButton);
+      const clearAutomationButton = document.createElement("button");
+      clearAutomationButton.className = "clear-automation";
+      clearAutomationButton.type = "button";
+      clearAutomationButton.textContent = track.stepParamsUndo ? "Undo Auto" : "Clear Auto";
+      clearAutomationButton.title = `${track.name} automation reset. Double-click restores the last cleared automation.`;
+      clearAutomationButton.classList.toggle("has-undo", Boolean(track.stepParamsUndo));
+      sampleTools.append(drop, generateButton, clearSequenceButton, clearAutomationButton);
       if (track.id === 2) {
         const snareFxKnob = document.createElement("button");
         snareFxKnob.className = "snare-fx-knob";
@@ -1462,6 +1504,13 @@ export function createSequencer({
       row.querySelector(".length-input").value = String(track.stepLength);
 
       row.addEventListener("pointerdown", () => selectTrack(track.id));
+      row.querySelector(".track-color-control input")?.addEventListener("input", (event) => {
+        track.color = normalizeTrackColor(event.target.value, track.color);
+        applyTrackColorVars(row, track.color);
+        if (track.id === state.selectedTrackId) {
+          applyTrackColorVars(inspectorName?.closest(".inspector-track"), track.color);
+        }
+      });
       row.querySelector(".snare-fx-knob")?.addEventListener("pointerdown", (event) => {
         const knob = event.currentTarget;
         event.preventDefault();
@@ -1516,6 +1565,30 @@ export function createSequencer({
         track.fillSteps.clear();
         track.fillStepBackups.clear();
         track.stepParams = emptyStepParams();
+        render();
+        paintPlayhead();
+      });
+      let clearAutomationTimer = null;
+      clearAutomationButton.addEventListener("click", (event) => {
+        if (event.detail > 1) return;
+        if (track.stepParamsUndo) return;
+        clearAutomationTimer = window.setTimeout(() => {
+          track.stepParamsUndo = cloneStepParams(track.stepParams);
+          track.stepParams = emptyStepParams();
+          clearAutomationTimer = null;
+          render();
+          paintPlayhead();
+        }, 180);
+      });
+      clearAutomationButton.addEventListener("dblclick", (event) => {
+        event.preventDefault();
+        if (clearAutomationTimer) {
+          window.clearTimeout(clearAutomationTimer);
+          clearAutomationTimer = null;
+        }
+        if (!track.stepParamsUndo) return;
+        track.stepParams = cloneStepParams(track.stepParamsUndo);
+        track.stepParamsUndo = null;
         render();
         paintPlayhead();
       });
@@ -2428,6 +2501,7 @@ export function createSequencer({
         pad: track.pad,
         fileName: track.fileName,
         level: track.level,
+        color: normalizeTrackColor(track.color),
         balance: track.balance,
         muted: track.muted,
         solo: track.solo,
@@ -2460,6 +2534,7 @@ export function createSequencer({
         pad: track.pad,
         fileName: track.fileName === "drop sample" ? "" : track.fileName,
         level: track.level,
+        color: normalizeTrackColor(track.color),
         balance: track.balance,
         muted: track.muted,
         solo: track.solo,
@@ -2501,6 +2576,7 @@ export function createSequencer({
       track.buffer = await audio.deserializeBuffer(savedTrack.buffer);
       track.fileName = savedTrack.fileName || "drop sample";
       track.level = Number.isFinite(savedTrack.level) ? savedTrack.level : track.level;
+      track.color = normalizeTrackColor(savedTrack.color, track.color);
       track.balance = Number.isFinite(savedTrack.balance) ? savedTrack.balance : 0;
       track.muted = Boolean(savedTrack.muted);
       track.solo = Boolean(savedTrack.solo);

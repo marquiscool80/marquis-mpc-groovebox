@@ -2,7 +2,7 @@ import { createAudioEngine } from "./modules/audio-engine.js?v=drumcut-knob1";
 import { createBassModule } from "./modules/bass-module.js?v=drumcut-knob1";
 import { createKitStorage } from "./modules/kit-storage.js?v=drumcut-knob1";
 import { createMixModule } from "./modules/mix-module.js?v=drumcut-knob1";
-import { createSequencer } from "./modules/sequencer.js?v=balance-dblclick1";
+import { createSequencer } from "./modules/sequencer.js?v=track-color-live1";
 import { createSynthModule } from "./modules/synth-module.js?v=drumcut-knob1";
 
 const audioEngine = createAudioEngine();
