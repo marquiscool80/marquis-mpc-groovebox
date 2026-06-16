@@ -34,6 +34,34 @@ Build the interface as a disciplined instrument panel: Swiss grid first, hardwar
 - Knob and fader plates should have consistent inset spacing.
 - Hardware details must support the grid instead of breaking it.
 
+## Color System
+
+Use color as functional information first, atmosphere second. The interface may look like hardware, but every strong color must explain state, priority, or interaction.
+
+- Cyan / electric blue: primary performance controls, active transport, current focus, playable instrument energy.
+- Magenta: creative accent, synth/FX character, active generated material, expressive modulation.
+- Amber / yellow: memory, mute, saved state hints, values, non-danger attention.
+- Red: solo, destructive actions, warnings, hard interruption states. Use sparingly.
+- Green: loaded, valid, confirmed, success, safe active state.
+- Metal / dark neutral: surfaces, panels, inactive controls, structural separation.
+
+Do not let one hue dominate the full screen. A good section should have one dominant neutral surface, one main accent, and at most one secondary accent. If every control glows, nothing is important.
+
+## Contrast & Readability
+
+- Text labels must remain readable before glow, texture, or hardware effect is considered.
+- Small labels should sit on stable dark or metal surfaces, not on noisy gradients.
+- Neon color is acceptable for state, but not as the only readability mechanism.
+- Disabled or inactive controls may be dim, but must still reveal their shape and role.
+- Use stronger contrast for performance controls than for setup controls.
+
+## Surface & Depth
+
+- Use dark metal, brushed metal, and panel plates to group controls.
+- Strong highlights belong on hardware parts such as knobs, faders, VU glass, and active buttons.
+- Avoid decorative gradients that do not clarify grouping or depth.
+- Repeated controls should share the same material logic; one-off styling must have a functional reason.
+
 ## Workflow
 
 For layout work, show the intended ASCII map first and wait for approval before editing. After implementation, open the browser and compare the result against the map.

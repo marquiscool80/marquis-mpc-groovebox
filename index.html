@@ -6,7 +6,7 @@
     <title>MC-SQ01 Prototype</title>
     <link rel="icon" type="image/png" href="assets/favicon.png?v=20260614-mcsq01">
     <link rel="apple-touch-icon" href="assets/favicon.png?v=20260614-mcsq01">
-    <link rel="stylesheet" href="style.css?v=header-grid-ui1">
+    <link rel="stylesheet" href="style.css?v=balance-hitbox1">
   </head>
   <body data-ui-mode="logic">
     <main class="app-shell">
@@ -226,30 +226,39 @@
                 </select>
               </div>
               <canvas id="drumInspectorWaveform" class="drum-waveform" width="660" height="144" aria-label="Selected sample waveform and envelope editor"></canvas>
-              <div class="drum-level-strip" aria-label="Selected drum track level and balance">
-                <span class="tool-label">Level</span>
-                <span id="drumInspectorMeter" class="vu-meter" aria-hidden="true">
-                  <span class="vu-scale">
-                    <span>-30</span><span>-20</span><span>-10</span><span>0</span>
+              <div class="hardware-panel drum-level-strip" aria-label="Selected drum track level and balance">
+                <span class="tool-label hardware-panel-title">Track Mix</span>
+                <span class="hardware-screw hardware-screw-tl plate-screw plate-screw-tl" aria-hidden="true"></span>
+                <span class="hardware-screw hardware-screw-tr plate-screw plate-screw-tr" aria-hidden="true"></span>
+                <span class="hardware-screw hardware-screw-bl plate-screw plate-screw-bl" aria-hidden="true"></span>
+                <span class="hardware-screw hardware-screw-br plate-screw plate-screw-br" aria-hidden="true"></span>
+                <div class="hardware-module mix-module meter-module">
+                  <span class="hardware-module-label mix-module-label">Meter</span>
+                  <span id="drumInspectorMeter" class="hardware-vu vu-meter" aria-hidden="true">
+                    <span class="vu-scale">
+                      <span>-30</span><span>-20</span><span>-10</span><span>0</span>
+                    </span>
+                    <span class="vu-ticks" aria-hidden="true">
+                      <span></span><span></span><span></span><span></span><span></span>
+                    </span>
+                    <span class="vu-arc"></span>
+                    <span class="vu-needle"></span>
+                    <span class="vu-pivot"></span>
                   </span>
-                  <span class="vu-ticks" aria-hidden="true">
-                    <span></span><span></span><span></span><span></span><span></span>
-                  </span>
-                  <span class="vu-arc"></span>
-                  <span class="vu-needle"></span>
-                  <span class="vu-pivot"></span>
-                </span>
-                <label class="drum-balance-control">
-                  <span class="tool-label">Balance</span>
-                  <span class="balance-center-mark">C</span>
-                  <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
-                  <span class="balance-edge-row" aria-hidden="true">
-                    <span>L</span>
-                    <span>R</span>
-                  </span>
+                </div>
+                <label class="hardware-module mix-module drum-level-control">
+                  <span class="hardware-module-label mix-module-label">Level</span>
+                  <input id="drumLevelInput" class="hardware-fader-input" type="range" min="0" max="100" value="80" orient="vertical" aria-label="Selected drum track volume">
+                  <output id="drumLevelValue">80</output>
                 </label>
-                <input id="drumLevelInput" type="range" min="0" max="100" value="80" orient="vertical" aria-label="Selected drum track volume">
-                <output id="drumLevelValue">80</output>
+                <label class="hardware-module mix-module drum-balance-control">
+                  <span class="hardware-module-label mix-module-label">Bal</span>
+                  <span class="balance-scale" aria-hidden="true">
+                    <span>L</span><span>C</span><span>R</span>
+                  </span>
+                  <span class="hardware-knob balance-knob-sprite" aria-hidden="true"></span>
+                  <input id="drumBalanceInput" type="range" min="-100" max="100" value="0">
+                </label>
               </div>
               <div class="drum-envelope-readout">
                 <span class="tool-label">Envelope</span>
@@ -269,14 +278,14 @@
             <button class="page-button" type="button" data-page="3">49-64</button>
           </div>
           <div class="sequencer-ruler" aria-hidden="true">
-            <span></span>
-            <span></span>
-            <span></span>
+            <span>Track</span>
+            <span>M/S</span>
+            <span>Sample</span>
             <div class="ruler-steps">
               <span>01</span><span>05</span><span>09</span><span>13</span>
             </div>
-            <span></span>
-            <span></span>
+            <span>Snapshots</span>
+            <span>Length</span>
           </div>
           <div id="trackList" class="track-list"></div>
         </section>
@@ -773,6 +782,6 @@
       </section>
     </main>
 
-    <script type="module" src="app.js?v=drumcut-knob1"></script>
+    <script type="module" src="app.js?v=balance-dblclick1"></script>
   </body>
 </html>

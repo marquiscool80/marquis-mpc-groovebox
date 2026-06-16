@@ -2,7 +2,7 @@ import { createAudioEngine } from "./modules/audio-engine.js?v=drumcut-knob1";
 import { createBassModule } from "./modules/bass-module.js?v=drumcut-knob1";
 import { createKitStorage } from "./modules/kit-storage.js?v=drumcut-knob1";
 import { createMixModule } from "./modules/mix-module.js?v=drumcut-knob1";
-import { createSequencer } from "./modules/sequencer.js?v=drumcut-knob1";
+import { createSequencer } from "./modules/sequencer.js?v=balance-dblclick1";
 import { createSynthModule } from "./modules/synth-module.js?v=drumcut-knob1";
 
 const audioEngine = createAudioEngine();
@@ -159,10 +159,12 @@ function formatDrumCutoff(value) {
 function updateDrumCutoff(value) {
   const normalized = Math.max(0, Math.min(100, Number(value || 0)));
   const angle = -135 + normalized * 2.7;
+  const frameY = `${Math.round(normalized) * -58}px`;
   audioEngine.setDrumCutoff?.(normalized);
   drumCutoffValue.textContent = formatDrumCutoff(normalized);
   drumCutoffInput?.style.setProperty("--fader-fill", `${normalized}%`);
   drumCutoffInput?.closest(".drum-cutoff-control")?.style.setProperty("--knob-angle", `${angle}deg`);
+  drumCutoffInput?.closest(".drum-cutoff-control")?.style.setProperty("--knob-frame-y", frameY);
 }
 
 function initModuleSafely(name, initFn) {

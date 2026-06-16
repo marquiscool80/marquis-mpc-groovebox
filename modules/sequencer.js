@@ -952,16 +952,20 @@ export function createSequencer({
     if (inspectorInsertDriveInput) inspectorInsertDriveInput.value = String(Math.round(inserts.drive));
     if (inspectorInsertPunchInput) inspectorInsertPunchInput.value = String(Math.round(inserts.punch));
     const level = Math.max(0, Math.min(100, Math.round(Number(track.level || 0) * 100)));
-    if (inspectorLevelInput) inspectorLevelInput.value = String(level);
+    if (inspectorLevelInput) {
+      inspectorLevelInput.value = String(level);
+      inspectorLevelInput.closest(".drum-level-control")?.style.setProperty("--level-thumb-y", `${Math.round(30 + (100 - level) * 0.84)}px`);
+    }
     if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${level}`;
     const lfo = normalizeTrackLfo(track.lfo);
     if (inspectorLfoAmountInput) {
       inspectorLfoAmountInput.value = String(Math.round(lfo.amount));
       inspectorLfoAmountInput.style.setProperty("--knob-level", `${Math.round(lfo.amount * 0.75)}%`);
+      inspectorLfoAmountInput.style.setProperty("--knob-frame-y", `${Math.round(lfo.amount) * -34}px`);
     }
     if (inspectorLfoTargetSelect) inspectorLfoTargetSelect.value = lfo.target;
     if (inspectorLfoRateSelect) inspectorLfoRateSelect.value = lfo.rate;
-    updateInspectorMeter((track.meterLevel || 0) * 100);
+    updateInspectorMeter(state.playing ? (track.meterLevel || 0) * 100 : 0);
     drawInspectorWaveform(track);
   }
 
@@ -969,14 +973,15 @@ export function createSequencer({
     if (!inspectorMeter) return;
     const normalized = Math.max(0, Math.min(100, Number(level || 0))) / 100;
     const db = normalized <= 0.0001 ? -30 : Math.max(-30, Math.min(0, 20 * Math.log10(normalized)));
-    const angle = -42 + ((db + 30) / 30) * 84;
-    inspectorMeter.style.setProperty("--needle-angle", `${angle.toFixed(1)}deg`);
+    const frame = Math.max(0, Math.min(50, Math.round(((db + 30) / 30) * 50)));
+    inspectorMeter.style.setProperty("--vu-frame-y", `${frame * -78}px`);
   }
 
   function setBalanceKnobAngle(value) {
-    const angle = `${Math.round(Number(value || 0)) * 1.35}deg`;
-    inspectorBalanceInput?.style.setProperty("--balance-angle", angle);
-    inspectorBalanceInput?.closest(".drum-balance-control")?.style.setProperty("--balance-angle", angle);
+    const normalized = Math.max(-100, Math.min(100, Number(value || 0)));
+    const frame = Math.round(((normalized + 100) / 200) * 100);
+    const frameY = `${frame * -52}px`;
+    inspectorBalanceInput?.closest(".drum-balance-control")?.style.setProperty("--balance-frame-y", frameY);
   }
 
   function updateSelectedTrackLevel(value) {
@@ -984,6 +989,7 @@ export function createSequencer({
     if (!track) return;
     const level = Math.max(0, Math.min(100, Number(value || 0)));
     track.level = level / 100;
+    inspectorLevelInput?.closest(".drum-level-control")?.style.setProperty("--level-thumb-y", `${Math.round(30 + (100 - level) * 0.84)}px`);
     if (inspectorLevelValue) inspectorLevelValue.textContent = `VOL ${Math.round(level)}`;
   }
 
@@ -1230,6 +1236,7 @@ export function createSequencer({
     const value = Math.round(state.snareRepeatFx * 100);
     knob.style.setProperty("--knob-angle", `${-135 + state.snareRepeatFx * 270}deg`);
     knob.style.setProperty("--knob-level", `${state.snareRepeatFx * 75}%`);
+    knob.style.setProperty("--knob-frame-y", `${Math.round(state.snareRepeatFx * 100) * -28}px`);
     knob.dataset.value = String(value);
     knob.setAttribute("aria-valuenow", String(value));
     knob.querySelector(".snare-fx-value").textContent = String(value);
@@ -2295,6 +2302,15 @@ export function createSequencer({
       inspectorBalanceInput.addEventListener("pointerup", up);
       inspectorBalanceInput.addEventListener("pointercancel", up);
     });
+    inspectorBalanceInput?.addEventListener("dblclick", (event) => {
+      const track = selectedTrack();
+      if (!track) return;
+      event.preventDefault();
+      track.balance = 0;
+      inspectorBalanceInput.value = "0";
+      setBalanceKnobAngle(0);
+      updateInspector();
+    });
     inspectorLevelInput?.addEventListener("input", () => {
       updateSelectedTrackLevel(inspectorLevelInput.value);
     });
@@ -2318,6 +2334,7 @@ export function createSequencer({
       if (!track) return;
       track.lfo = { ...defaultTrackLfo(), ...(track.lfo || {}), amount: Math.max(0, Math.min(100, Number(inspectorLfoAmountInput.value || 0))) };
       inspectorLfoAmountInput.style.setProperty("--knob-level", `${Math.round(Number(inspectorLfoAmountInput.value || 0) * 0.75)}%`);
+      inspectorLfoAmountInput.style.setProperty("--knob-frame-y", `${Math.round(Number(inspectorLfoAmountInput.value || 0)) * -34}px`);
     });
     inspectorLfoTargetSelect?.addEventListener("change", () => {
       const track = selectedTrack();

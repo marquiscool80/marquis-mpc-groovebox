@@ -1,0 +1,4 @@
+The knob and fader images in this folder are derived from the webaudio-controls
+asset set.
+Source: https://github.com/g200kg/webaudio-controls
+License: Apache License 2.0
